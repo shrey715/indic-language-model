@@ -1,0 +1,27 @@
+[project]
+name = "indic-language-models"
+version = "0.1.0"
+description = "Building independent decoder-only Transformer language models for Indic languages"
+requires-python = ">=3.12"
+dependencies = [
+    "torch>=2.1",
+    "sentencepiece>=0.1.99",
+    "indic-nlp-library",
+    "ftfy",
+    "regex",
+    "tqdm",
+    "pandas",
+    "numpy",
+    "matplotlib",
+    "seaborn",
+    "sacrebleu",
+    "rouge-score",
+    "beautifulsoup4",
+    "requests",
+    "lxml",
+    "pytesseract",
+    "Pillow",
+    "datasketch",
+    "datasets>=2.14.0",
+    "huggingface-hub>=0.16.0",
+]
