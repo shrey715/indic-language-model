@@ -80,6 +80,22 @@ class NewsPublisherConfig:
 
 
 PUBLISHERS: Dict[str, NewsPublisherConfig] = {
+    "prabhatkhabar": NewsPublisherConfig(
+        name="prabhatkhabar",
+        language="hindi",
+        domain="www.prabhatkhabar.com",
+        discovery_mode="sitemap",
+        # robots.txt (2026-08-16): standard WP-content disallows only, no
+        # AI-bot rules; article URLs (e.g. /state/bihar/patna/...) don't
+        # match the site's "/*-story.html$" disallow rule, confirmed
+        # against a real sitemap sample. Google News sitemap format (same
+        # shape as ekantipur/mofa.gov.np). No sitemap index/REST API found
+        # -- news-sitemap.xml alone (~700 URLs) is a rolling recent-content
+        # window, same historical-depth constraint as livehindustan/
+        # abplive_hindi below, not a deep archive like onlinekhabar's.
+        seed_pages=["https://www.prabhatkhabar.com/news-sitemap.xml"],
+        crawl_delay=2.0,
+    ),
     "livehindustan": NewsPublisherConfig(
         name="livehindustan",
         language="hindi",
