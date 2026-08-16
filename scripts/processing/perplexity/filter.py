@@ -69,13 +69,15 @@ DEFAULT_CALIBRATION_WORD_CAP = 500_000
 # reference pool (training + calibration) -- Wikipedia plus this project's
 # vetted news/government-press-release publishers (scripts/collection/news/),
 # all editorially controlled, professionally published, native-HTML text
-# (trafilatura-extracted, not PDF/OCR-derived). Government-PDF sources
-# (currently nrb_nepal, nso_nepal, moha_nepal) are deliberately excluded even
-# though they carry the same "manual" provenance tag: they're extraction/
-# OCR-derived and are exactly the risk this filter targets, so including
-# them in the reference distribution would be circular -- calibrating "what
-# counts as fluent" partly against the documents being screened for
-# fluency. Wiktionary/Wikibooks are excluded for a different reason:
+# (trafilatura-extracted, not PDF/OCR-derived). This project no longer
+# collects any PDF/OCR-derived sources at all (that pipeline was removed
+# 2026-08-16 -- OCR output was too artifact-heavy), but the principle still
+# applies to any future PDF/OCR source: it would need excluding here even
+# under the same "manual" provenance tag, since extraction/OCR noise is
+# exactly the risk this filter targets, and including it in the reference
+# distribution would be circular -- calibrating "what counts as fluent"
+# partly against the documents being screened for fluency. Wiktionary/
+# Wikibooks are excluded for a different reason:
 # dictionary entries and instructional text aren't narrative prose in the
 # same sense as news/encyclopedia articles, so mixing them in would skew
 # calibration toward a register this filter isn't meant to model, not

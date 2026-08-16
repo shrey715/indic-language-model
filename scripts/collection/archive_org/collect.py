@@ -135,8 +135,7 @@ def clean_ocr_text(raw_text: str) -> str:
         one book's raw OCR text (full Devanagari-allow-list cleaning happens
         later in scripts/processing/cleaning/quality_filters.py; this only
         tidies whitespace and keeps digits from diluting the Devanagari-ratio
-        check below, matching the convention already established in
-        scripts/collection/government_pdfs/ocr.py).
+        check below).
     Parameters:
         raw_text: Raw text from a "_djvu.txt" file.
     Return: Whitespace-normalized, digit-canonicalized text.

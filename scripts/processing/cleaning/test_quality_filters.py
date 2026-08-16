@@ -6,10 +6,13 @@ classes confirmed present in the real raw data by direct inspection (not
 assumed): literal escape sequences (backslash + letter, found in 32,819 of
 ~1.33M lines of the raw Sangraha Nepali download), raw control characters,
 HTML numeric entities, Latin-script mixing (found in ~10% of a 200k-line
-Nepali sample), and table/list-shaped OCR output (a government
-candidate-list PDF read by EasyOCR one table cell per line -- see
-scripts/collection/government_pdfs/ocr.py). See report/phase1/data_pipeline.tex,
-Cleaning section, for the full data-sampling counts behind these cases.
+Nepali sample), and table/list-shaped OCR output (a real government
+candidate-list PDF once read by EasyOCR one table cell per line, before the
+government-PDF collection pipeline was removed -- kept here as a synthetic
+regression case since is_list_like still needs to catch this shape,
+regardless of whether this project currently collects PDFs). See
+report/phase1/data_pipeline.tex, Cleaning section, for the full
+data-sampling counts behind the other cases.
 
 These exist mainly to pin the *ordering* invariant that makes entity
 decoding work: html.unescape() must run before the Devanagari allow-list
@@ -122,7 +125,8 @@ def main() -> None:
 
     check_rejected(
         # Real EasyOCR output for a Nepal National Statistics Office
-        # candidate-list PDF (scripts/collection/government_pdfs/ocr.py) --
+        # candidate-list PDF, from when this project still collected
+        # government PDFs (that pipeline has since been removed) --
         # names, genders, and district labels concatenated by OCR's
         # paragraph grouping, with almost no sentence-final punctuation.
         "OCR'd table (candidate name/gender/district list) is rejected as list-like, not prose",

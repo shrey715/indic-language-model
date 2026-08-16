@@ -78,7 +78,13 @@ def iter_downloaded(lang: str, repo_root: Path) -> Generator[Record, None, None]
 def iter_manual(lang: str, repo_root: Path) -> Generator[Record, None, None]:
     """
     Purpose: Stream Records from every <lang>/data/raw/manual/*.jsonl file
-        (one JSON record per line), excluding rejected.jsonl.
+        (one JSON record per line), excluding rejected.jsonl. Tolerates a
+        malformed final line rather than raising, since this is routinely
+        run while a scraper is still actively appending to the same file
+        (e.g. the processing pipeline started early, alongside ongoing
+        collection, rather than waiting for it to finish) -- the writer's
+        last line can be only partially flushed to disk at the instant this
+        reader reaches it, which is a real, expected race, not corruption.
     Parameters:
         lang: Language name ("hindi" or "nepali").
         repo_root: Repository root path.
@@ -93,7 +99,10 @@ def iter_manual(lang: str, repo_root: Path) -> Generator[Record, None, None]:
                 line = line.strip()
                 if not line:
                     continue
-                d = json.loads(line)
+                try:
+                    d = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
                 text = d.get("text", "")
                 if not text:
                     continue

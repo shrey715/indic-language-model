@@ -2,12 +2,12 @@
 compliance.py
 
 Purpose: Shared crawl-compliance policy for every collection source that
-fetches from the live web (government_pdfs/collect.py, news/scrape.py) --
-live robots.txt checking plus the project's named-AI-training-bot exclusion
-policy (docs/directive_phase1.md section 3). Previously lived inside
-collect_government_pdfs.py and was imported sideways from scrape_manual.py;
-pulled out here since it's a genuinely shared cross-cutting concern owned by
-neither source specifically.
+fetches from the live web (news/scrape.py, archive_org/collect.py,
+wikipedia/downloader.py) -- live robots.txt checking plus the project's
+named-AI-training-bot exclusion policy (docs/directive_phase1.md section 3).
+Originally lived inside a since-removed government-PDF collector and was
+imported sideways from the news scraper; pulled out here since it's a
+genuinely shared cross-cutting concern owned by no single source.
 
 Policy: a domain is only compliant to crawl if (a) its robots.txt is
 reachable, (b) this crawler's own User-Agent is not disallowed from "/", and

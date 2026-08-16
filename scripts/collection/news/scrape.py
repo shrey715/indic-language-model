@@ -188,11 +188,16 @@ def update_manifest(out_dir: Path, publisher: str, summary: Dict[str, Any]) -> N
 
 
 def fetch_and_validate_article(
-    url: str, date_hint: Optional[str], config: NewsPublisherConfig, session: requests.Session
+    url: str,
+    date_hint: Optional[str],
+    config: NewsPublisherConfig,
+    session: requests.Session,
+    after_date: Optional[str] = PUBLISHED_AFTER,
+    before_date: Optional[str] = None,
 ) -> Tuple[Optional[ScrapeRecord], Optional[str], Any]:
     """
     Purpose: Fetch one article URL, extract its content, and run it through
-        the full acceptance pipeline (publish-date cutoff, word count,
+        the full acceptance pipeline (publish-date window, word count,
         Devanagari ratio) -- the per-URL unit of work submitted to the
         thread pool in scrape_publisher(), split out so it has no shared
         mutable state (no file handles, no CrawlState) and is safe to run
@@ -202,6 +207,10 @@ def fetch_and_validate_article(
         date_hint: Discovery-time date hint (sitemap <lastmod> or WP REST API `date`), if any.
         config: NewsPublisherConfig this URL belongs to.
         session: Shared requests.Session (thread-safe for concurrent GETs).
+        after_date: "YYYY-MM-DD" floor; defaults to the module-level
+            PUBLISHED_AFTER but a caller running a date-range shard (see
+            scrape_publisher's docstring) passes its own window instead.
+        before_date: "YYYY-MM-DD" ceiling, or None for no upper bound.
     Return: (record_or_None, rejection_reason_or_None, rejection_details_or_None).
     """
     try:
@@ -226,8 +235,8 @@ def fetch_and_validate_article(
     else:
         published_at = extracted["date"] or date_hint
 
-    if not published_at or (PUBLISHED_AFTER and published_at < PUBLISHED_AFTER):
-        return None, "before_cutoff_or_undated", published_at
+    if not published_at or (after_date and published_at < after_date) or (before_date and published_at > before_date):
+        return None, "outside_date_window_or_undated", published_at
 
     text = extracted["text"]
     word_count = len(text.split())
@@ -273,6 +282,8 @@ def scrape_publisher(
     limit: Optional[int],
     dry_run: bool,
     max_pages: Optional[int] = None,
+    after_date: Optional[str] = PUBLISHED_AFTER,
+    before_date: Optional[str] = None,
 ) -> None:
     """
     Purpose: Run the full discover -> (compliance-gate) -> fetch -> extract
@@ -288,25 +299,57 @@ def scrape_publisher(
             wp_rest_api mode, max paginated pages per category for
             category_pagination mode, or max sub-sitemaps walked for sitemap
             mode. None uses each function's own default.
+        after_date: "YYYY-MM-DD" floor for both discovery (wp_rest_api mode
+            only -- passed to the API's `after` param) and acceptance
+            (every mode). Defaults to the module-level PUBLISHED_AFTER. An
+            after_date-only run (no before_date) is treated as the single
+            canonical "everything from here forward" collector for this
+            publisher and keeps the plain per-publisher output/state files
+            -- there's only ever one sensible such run per publisher, so
+            nothing to disambiguate against. Use this (not a shard) to cap
+            where an unbounded run should stop, e.g. once a set of
+            before_date-bounded shards has claimed everything older.
+        before_date: "YYYY-MM-DD" ceiling, or None for no upper bound.
+            Setting before_date is what actually puts a run into
+            "date-shard" mode: output and CrawlState files get a
+            date-window suffix instead of the plain per-publisher name, so
+            several scrape_publisher() calls against the SAME publisher --
+            e.g. one process per few years of history, running
+            concurrently -- never share a file. Concurrent writers to one
+            shared CrawlState/output file would race (lost checkpoint
+            updates, possible interleaved/corrupted JSONL lines on a large
+            write) exactly the
+            way sharded OCR output would have, see ocr.py's shard_suffix.
+            records.py's manual loader glob-matches every *.jsonl
+            regardless of name, so sharded files need no merge step.
     Return: None.
     """
+    # See this function's docstring (after_date/before_date) for why a
+    # date-sharded run gets its own output/state files (and a tagged log
+    # prefix, so concurrent shards' interleaved log lines stay
+    # distinguishable) instead of sharing the plain per-publisher ones.
+    shard_suffix = f"_{after_date or 'start'}_{before_date}" if before_date else ""
+    log_tag = f"{name}{shard_suffix}"
+
     checker = RobotsChecker()
     allowed, reason = checker.check(config.domain)
     if not allowed:
-        logger.error(f"[{name}] Compliance check failed ({reason}); refusing to crawl.")
+        logger.error(f"[{log_tag}] Compliance check failed ({reason}); refusing to crawl.")
         return
-    logger.info(f"[{name}] Compliance check passed ({reason}).")
+    logger.info(f"[{log_tag}] Compliance check passed ({reason}).")
 
     session = requests.Session()
     session.headers.update({"User-Agent": USER_AGENT})
 
     if config.discovery_mode == "wp_rest_api":
-        candidates = discover_via_wp_rest_api(config, session, PUBLISHED_AFTER, **({"max_pages": max_pages} if max_pages else {}))
+        candidates = discover_via_wp_rest_api(
+            config, session, after_date, before_date=before_date, **({"max_pages": max_pages} if max_pages else {})
+        )
     elif config.discovery_mode == "category_pagination":
         candidates = discover_via_category_pagination(config, session, **({"max_pages_per_category": max_pages} if max_pages else {}))
     else:
         candidates = discover_via_sitemap(config, session, **({"max_children": max_pages} if max_pages else {}))
-    logger.info(f"[{name}] Discovered {len(candidates)} candidate article URL(s).")
+    logger.info(f"[{log_tag}] Discovered {len(candidates)} candidate article URL(s).")
 
     if dry_run:
         for url, date_hint in candidates[:20]:
@@ -317,9 +360,9 @@ def scrape_publisher(
 
     out_dir = repo_root / config.language / "data" / "raw" / "manual"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{name}_{config.language}.jsonl"
+    out_path = out_dir / f"{name}_{config.language}{shard_suffix}.jsonl"
     rejected_path = out_dir / "rejected.jsonl"
-    state = CrawlState(out_dir / f".crawl_state_{name}.json")
+    state = CrawlState(out_dir / f".crawl_state_{name}{shard_suffix}.json")
 
     accepted = 0
     total_words = 0
@@ -354,7 +397,10 @@ def scrape_publisher(
             for url, _ in batch:
                 state.mark_visited(url)
 
-            futures = {executor.submit(fetch_and_validate_article, url, date_hint, config, session): url for url, date_hint in batch}
+            futures = {
+                executor.submit(fetch_and_validate_article, url, date_hint, config, session, after_date, before_date): url
+                for url, date_hint in batch
+            }
             for future in concurrent.futures.as_completed(futures):
                 url = futures[future]
                 seen_count += 1
@@ -369,7 +415,7 @@ def scrape_publisher(
                 out_f.write(json.dumps(asdict(record), ensure_ascii=False) + "\n")
                 accepted += 1
                 total_words += record.word_count
-                logger.info(f"[{name}] Accepted {accepted}: {url} ({record.word_count} words)")
+                logger.info(f"[{log_tag}] Accepted {accepted}: {url} ({record.word_count} words)")
 
             if config.respect_explicit_crawl_delay:
                 # workers == 1 here, so this is exactly one real sleep
@@ -394,15 +440,22 @@ def scrape_publisher(
             rej_f.flush()
             state.save()
             if seen_count % CHECKPOINT_INTERVAL < MAX_FETCH_WORKERS:
-                logger.info(f"[{name}] ... {seen_count:,} checked, {accepted:,} accepted ({total_words:,} words so far)")
+                logger.info(f"[{log_tag}] ... {seen_count:,} checked, {accepted:,} accepted ({total_words:,} words so far)")
 
         if limit and accepted >= limit:
-            logger.info(f"[{name}] Reached --limit ({limit}); stopping.")
+            logger.info(f"[{log_tag}] Reached --limit ({limit}); stopping.")
 
     state.save()
-    update_manifest(out_dir, name, {
+    # Keyed by name+shard_suffix, not just name, so concurrent date shards
+    # against the same publisher don't overwrite each other's manifest
+    # entry -- lower-stakes than the output/state file collision this
+    # function's docstring describes (manifest.json isn't read by
+    # iter_manual, only humans/reports), but cheap to get right too.
+    manifest_key = f"{name}{shard_suffix}"
+    update_manifest(out_dir, manifest_key, {
         "source": "news_scraper",
         "publisher": name,
+        "date_window": [after_date, before_date] if shard_suffix else None,
         "language": config.language,
         "candidates_seen_this_run": seen_count,
         "rows_written": accepted,
@@ -410,7 +463,7 @@ def scrape_publisher(
         "output_file": str(out_path.relative_to(repo_root)),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     })
-    logger.info(f"[{name}] Finished: {accepted} article(s) accepted ({total_words:,} words) out of {seen_count} newly-seen candidate(s).")
+    logger.info(f"[{name}{shard_suffix}] Finished: {accepted} article(s) accepted ({total_words:,} words) out of {seen_count} newly-seen candidate(s).")
 
 
 def main() -> None:
@@ -426,6 +479,16 @@ def main() -> None:
     parser.add_argument("--dry-run", action="store_true", help="Discover and report candidate articles without fetching/writing")
     parser.add_argument("--audit", action="store_true", help="Run only the robots.txt compliance check for every configured publisher")
     parser.add_argument("--max-pages", type=int, default=None, help="Discovery depth override: max result pages (wp_rest_api) or max paginated pages per category (category_pagination)")
+    parser.add_argument(
+        "--after-date", default=PUBLISHED_AFTER, metavar="YYYY-MM-DD",
+        help="Only accept articles published on/after this date (wp_rest_api mode also passes it to the API's `after` filter). "
+             "Combine with --before-date to run one date-window shard -- see scrape_publisher's docstring for running several "
+             "shards concurrently against the same publisher (each gets its own output/state files automatically).",
+    )
+    parser.add_argument(
+        "--before-date", default=None, metavar="YYYY-MM-DD",
+        help="Only accept articles published on/before this date (wp_rest_api mode also passes it to the API's `before` filter).",
+    )
     args = parser.parse_args()
 
     repo_root = get_repo_root()
@@ -436,7 +499,7 @@ def main() -> None:
 
     names = args.publisher or list(PUBLISHERS.keys())
     for name in names:
-        scrape_publisher(name, PUBLISHERS[name], repo_root, args.limit, args.dry_run, args.max_pages)
+        scrape_publisher(name, PUBLISHERS[name], repo_root, args.limit, args.dry_run, args.max_pages, args.after_date, args.before_date)
 
 
 if __name__ == "__main__":

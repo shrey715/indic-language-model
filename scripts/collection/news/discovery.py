@@ -177,7 +177,12 @@ def discover_via_category_pagination(
 
 
 def _fetch_wp_page(
-    config: NewsPublisherConfig, session: requests.Session, cutoff_date: Optional[str], per_page: int, page: int
+    config: NewsPublisherConfig,
+    session: requests.Session,
+    cutoff_date: Optional[str],
+    per_page: int,
+    page: int,
+    before_date: Optional[str] = None,
 ) -> Optional[List[dict]]:
     """
     Purpose: Fetch one page of a WordPress REST API post listing. Split out
@@ -191,11 +196,18 @@ def _fetch_wp_page(
             server-side date filter.
         per_page: Articles requested per page.
         page: 1-indexed page number to fetch.
+        before_date: "YYYY-MM-DD" ceiling passed to the API's `before`
+            parameter, or None for no upper bound. Combined with
+            cutoff_date, this carves out one date window -- see
+            discover_via_wp_rest_api's docstring for why (running several
+            concurrent, date-disjoint scrapes against the same publisher).
     Return: List of post dicts (possibly empty, meaning no more pages exist), or None on fetch/parse failure.
     """
     params: Dict[str, Any] = {"per_page": per_page, "page": page}
     if cutoff_date:
         params["after"] = f"{cutoff_date}T00:00:00"
+    if before_date:
+        params["before"] = f"{before_date}T23:59:59"
     if config.categories_exclude:
         params["categories_exclude"] = ",".join(str(c) for c in config.categories_exclude)
     try:
@@ -218,6 +230,7 @@ def discover_via_wp_rest_api(
     max_pages: int = 5,
     per_page: int = 20,
     max_workers: int = 8,
+    before_date: Optional[str] = None,
 ) -> List[Tuple[str, Optional[str]]]:
     """
     Purpose: Discover article URLs via a WordPress REST API, optionally
@@ -243,6 +256,14 @@ def discover_via_wp_rest_api(
         max_pages: Maximum result pages to fetch.
         per_page: Articles requested per page.
         max_workers: Number of pages fetched concurrently per batch.
+        before_date: "YYYY-MM-DD" ceiling passed to the API's `before`
+            parameter, or None for no upper bound. Set alongside cutoff_date
+            to carve out one date window -- see scrape.py's --after-date/
+            --before-date flags, which let several scrape_publisher() runs
+            against the SAME publisher cover disjoint chronological slices
+            concurrently (each with its own output/state files -- see
+            scrape_publisher's docstring) instead of one process walking
+            the whole archive newest-to-oldest alone.
     Return: List of (article_url, published_date) tuples.
     """
     articles: List[Tuple[str, Optional[str]]] = []
@@ -258,7 +279,7 @@ def discover_via_wp_rest_api(
     while page <= max_pages:
         batch = list(range(page, min(page + max_workers, max_pages + 1)))
         with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as executor:
-            futures = {executor.submit(_fetch_wp_page, config, session, cutoff_date, per_page, p): p for p in batch}
+            futures = {executor.submit(_fetch_wp_page, config, session, cutoff_date, per_page, p, before_date): p for p in batch}
             results = {futures[f]: f.result() for f in concurrent.futures.as_completed(futures)}
 
         reached_end = False
