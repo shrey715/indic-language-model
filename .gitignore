@@ -1,22 +1,34 @@
 docs/*.md
 
-# Large corpora and intermediate pipeline artifacts -- these are gitignored
-# and uploaded to Google Drive manually instead (see UPLOAD_TO_DRIVE.md).
-# Small provenance/stat files (manifest.json, split_manifest.json, *_stats.json)
-# are intentionally NOT covered by these globs -- they stay tracked.
-hindi/data/raw/downloaded/*.txt
-nepali/data/raw/downloaded/*.txt
-hindi/data/raw/manual/*.jsonl
-nepali/data/raw/manual/*.jsonl
-hindi/data/interim/
-nepali/data/interim/
-hindi/data/processed/*/*.jsonl
-hindi/data/processed/*/*.txt
-nepali/data/processed/*/*.jsonl
-nepali/data/processed/*/*.txt
+# Claude Code's own local session state (lock files, etc.), not project content.
+.claude/
+
+# Large corpora and every intermediate pipeline artifact -- raw downloads,
+# manual-source JSONL, government PDFs, OCR output, crawl-state checkpoints,
+# manifests, processed splits. Excluded wholesale (not by extension/pattern)
+# specifically so nothing here can slip through -- no data files belong in
+# this repo, and Git LFS is not an option (2026-08-16, explicit user
+# direction). Code lives in scripts/; data lives on ssd_scratch/the cluster,
+# never in git. No trailing slash: hindi/data, nepali/data, and models
+# (below) are themselves symlinks to ssd_scratch, not real directories, and
+# a trailing-slash gitignore pattern only ever matches a real directory --
+# confirmed the hard way, "models/" (trailing slash) never actually
+# suppressed `git status` showing the models symlink all session.
+hindi/data
+nepali/data
 *.arpa
 *.binary
-scripts/cache/
+# No trailing slash -- also a symlink to ssd_scratch (Wikipedia/etc. dump
+# cache), not a real directory; same trailing-slash pitfall as above.
+scripts/collection/cache
+
+# LaTeX build artifacts (report/phase*/*.tex sources and compiled .pdf stay tracked)
+*.aux
+*.toc
+*.out
+*.fls
+*.fdb_latexmk
+*.synctex.gz
 
 llm.md
 notes.txt
@@ -182,6 +194,12 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+
+# Symlinked to ssd_scratch, not stored on the shared home filesystem (see
+# scripts/common/paths.py and scripts/processing/cleaning/language_id.py).
+# No trailing slash -- it's a symlink, not a real directory; see the
+# hindi/data / nepali/data comment above for why that distinction matters.
+models
 
 # Spyder project settings
 .spyderproject
