@@ -1,20 +1,22 @@
 """
-package_release.py (scripts.processing.perplexity)
+export.py (scripts.processing.perplexity)
 
-Purpose: Package one language's calibrated KenLM perplexity filter into a
-clean release directory (<lang>/perplexity_filter/models/final/) --
-mirrors scripts/processing/tokenizer/package_release.py's shape (binary
-model + a model_card.json + a README.md) for the same reason: the filter
-this pipeline actually used to reject documents (docs/directive_phase1.md
-section 4, filter 3) otherwise only ever exists as an untracked, randomly-
-named temp file under NgramLanguageModel.MODEL_OUTPUT_DIR
-(/ssd_scratch/.../kenlm_models/), rebuilt from scratch and discarded every
-time build_calibrated_filter() is called, with no durable artifact to
-point to as a deliverable.
+Purpose: Export one language's calibrated KenLM perplexity filter to a
+clean, durable directory (<lang>/perplexity_filter/models/final/) -- the
+filter actually used to reject documents during cleaning (filter 3 of the
+Phase 1 pipeline, after quality/structural filtering and dedup) otherwise
+only ever exists as an untracked, randomly-named temp file under
+NgramLanguageModel.MODEL_OUTPUT_DIR (/ssd_scratch/.../kenlm_models/),
+rebuilt from scratch and discarded every time build_calibrated_filter() is
+called, with no durable artifact to point to as a deliverable. Unlike the
+tokenizer (all six swept sizes are small enough to commit directly, see
+scripts/processing/tokenizer/train.py), there's only ever one calibrated
+filter per language -- no sweep to pick from -- so exporting it here is the
+only way it persists at all.
 
 Usage:
-    uv run scripts/processing/perplexity/package_release.py --lang hindi
-    uv run scripts/processing/perplexity/package_release.py --lang hindi nepali
+    uv run scripts/processing/perplexity/export.py --lang hindi
+    uv run scripts/processing/perplexity/export.py --lang hindi nepali
 """
 
 from __future__ import annotations
@@ -41,10 +43,10 @@ from scripts.processing.perplexity.filter import (
 )
 
 
-def package_language(repo_root: Path, lang: str) -> None:
+def export_language(repo_root: Path, lang: str) -> None:
     """
     Purpose: Fit a fresh calibrated PerplexityFilter for one language and
-        package it into a release directory.
+        export it to a durable directory.
     Parameters:
         repo_root: Repository root path.
         lang: Language name ("hindi" or "nepali").
@@ -67,7 +69,7 @@ def package_language(repo_root: Path, lang: str) -> None:
         "train_word_cap": DEFAULT_TRAIN_WORD_CAP,
         "calibration_word_cap": DEFAULT_CALIBRATION_WORD_CAP,
         "trusted_prose_sources": sorted(TRUSTED_PROSE_SOURCES),
-        "packaged_at": datetime.now(timezone.utc).isoformat(),
+        "exported_at": datetime.now(timezone.utc).isoformat(),
     }
     with open(release_dir / "filter_config.json", "w", encoding="utf-8") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
@@ -78,9 +80,9 @@ def package_language(repo_root: Path, lang: str) -> None:
 Self-trained KenLM {filt.model.order}-gram (Kneser-Ney) language model, trained and
 calibrated on this project's own trusted {lang.capitalize()} prose sources
 (`{sorted(TRUSTED_PROSE_SOURCES)}`) -- the fluency gate used as filter 3 of the
-Phase 1 cleaning pipeline (`docs/directive_phase1.md` section 4), applied
-after quality/structural filtering and dedup, before the final train/val/test
-split. Matches AI4Bharat's own published Sangraha filtering methodology.
+Phase 1 cleaning pipeline, applied after quality/structural filtering and
+dedup, before the final train/val/test split. Matches AI4Bharat's own
+published Sangraha filtering methodology.
 
 ## Files
 
@@ -110,24 +112,24 @@ score = model.perplexity(text)  # lower = more fluent/predictable
     with open(release_dir / "README.md", "w", encoding="utf-8") as f:
         f.write(readme)
 
-    print(f"[{lang.upper()}] Packaged to {release_dir}")
+    print(f"[{lang.upper()}] Exported to {release_dir}")
     print(f"  threshold={filt.threshold:.2f} vocab_size={filt.model.vocab_size:,}")
 
 
 def main() -> None:
     """
-    Purpose: CLI entry point -- packages the calibrated perplexity filter
-        release for one or more languages.
+    Purpose: CLI entry point -- exports the calibrated perplexity filter
+        for one or more languages.
     Parameters: None (arguments are read from sys.argv via argparse).
     Return: None.
     """
-    parser = argparse.ArgumentParser(description="Package the calibrated perplexity filter into a release directory.")
+    parser = argparse.ArgumentParser(description="Export the calibrated perplexity filter to <lang>/perplexity_filter/models/final/.")
     parser.add_argument("--lang", nargs="+", choices=["hindi", "nepali"], default=["hindi", "nepali"])
     args = parser.parse_args()
 
     repo_root = get_repo_root()
     for lang in args.lang:
-        package_language(repo_root, lang)
+        export_language(repo_root, lang)
 
 
 if __name__ == "__main__":

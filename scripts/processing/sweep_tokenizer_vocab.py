@@ -4,33 +4,33 @@ sweep_tokenizer_vocab.py (scripts.processing)
 Purpose: Cross-language tokenizer vocab sweep -- trains both Hindi and
 Nepali BPE tokenizers at every size in scripts.processing.tokenizer.train.VOCAB_SWEEP
 (the same grid for both languages, so the comparison is apples-to-apples),
-using the shared training/measurement logic in scripts/processing/tokenizer/train.py
-(docs/directive_phase1.md section 4, step 6), and writes a single combined
-comparison report to report/phase1/tokenizer_sweep.md. Each language's own
-<lang>/tokenizer/train_tokenizer.py --sweep does the same training for that
-language alone; this script exists specifically to produce the
-cross-language comparison table the deliverables checklist expects, not to
-duplicate the training logic (both call the same shared functions).
+using the shared training/measurement logic in scripts/processing/tokenizer/train.py.
+Each language's own <lang>/tokenizer/train_tokenizer.py --sweep does the
+same training for that language alone; this script exists specifically to
+train every swept size for both languages in one run, not to duplicate the
+training logic (both call the same shared functions).
 
-The final vocab-size choice per language should be justified from this
-report's fertility/UNK-rate numbers, not asserted upfront (directive
-section 5).
+The final vocab-size choice per language is justified from fertility/UNK-rate
+numbers, not asserted upfront -- see scripts/processing/phase1_figs.py, which
+reads the trained models this script produces directly via
+train.measure_existing_sweep() rather than via any report file this script
+writes (it doesn't write one -- see below).
 
 Usage:
     uv run scripts/processing/sweep_tokenizer_vocab.py
     uv run scripts/processing/sweep_tokenizer_vocab.py --limit-docs 200000
 
-Note: --lang writes the *entire* comparison report each run, not a per-
-language section merge -- running `--lang hindi` and `--lang nepali` as two
-separate parallel processes (rather than the default, both together) means
-whichever finishes last overwrites the other's results in
-report/phase1/tokenizer_sweep.md, even though both languages' trained .model
-files are unaffected (only the report is clobbered). Confirmed hitting this
-in practice; recovered by recomputing measure_fertility() against both
-already-trained model sets and re-rendering, no retraining needed. Prefer
-the default (both languages in one process) unless you specifically want
-per-language parallelism and are prepared to regenerate the combined report
-afterward.
+Note: this script only trains + prints a console summary; it does not write
+any report/phase1/ file itself (phase1_figs.py re-measures the already-
+trained models directly instead -- see its docstring). This sidesteps a
+clobber bug this script used to have: writing the *entire* combined report
+each run meant running --lang hindi and --lang nepali as two separate
+parallel processes let whichever finished last overwrite the other's
+section, even though both languages' trained .model files were themselves
+unaffected. Confirmed hitting this in practice once; recovered by
+recomputing fertility against both already-trained model sets, no
+retraining needed -- exactly what measure_existing_sweep() now does as a
+matter of course, not a one-off recovery.
 """
 
 from __future__ import annotations
@@ -44,36 +44,18 @@ while not (_repo_root / "pyproject.toml").exists():
 sys.path.insert(0, str(_repo_root))
 
 import argparse
-import json
 from typing import List
 
 from scripts.common.paths import get_repo_root
-from scripts.processing.tokenizer.train import VOCAB_SWEEP, FertilityStats, extract_corpus_file, measure_fertility, train_bpe_tokenizer
-
-HELD_OUT_SAMPLE_SIZE = 20_000
-
-
-def load_held_out_texts(val_jsonl: Path, limit: int) -> List[str]:
-    """
-    Purpose: Load up to `limit` cleaned document texts from a val.jsonl
-        split, for fertility/UNK-rate measurement.
-    Parameters:
-        val_jsonl: Path to <lang>/data/processed/val/val.jsonl.
-        limit: Maximum documents to load.
-    Return: List of cleaned document texts.
-    """
-    texts = []
-    with open(val_jsonl, "r", encoding="utf-8") as f:
-        for i, line in enumerate(f):
-            if i >= limit:
-                break
-            line = line.strip()
-            if not line:
-                continue
-            text = json.loads(line).get("text", "")
-            if text:
-                texts.append(text)
-    return texts
+from scripts.processing.tokenizer.train import (
+    HELD_OUT_SAMPLE_SIZE,
+    VOCAB_SWEEP,
+    FertilityStats,
+    extract_corpus_file,
+    load_held_out_texts,
+    measure_fertility,
+    train_bpe_tokenizer,
+)
 
 
 def sweep_language(repo_root: Path, lang: str, limit_docs: int | None) -> List[FertilityStats]:
@@ -112,41 +94,11 @@ def sweep_language(repo_root: Path, lang: str, limit_docs: int | None) -> List[F
     return results
 
 
-def render_markdown(results_by_lang: dict[str, List[FertilityStats]]) -> str:
-    """
-    Purpose: Render the tokenizer-sweep comparison report.
-    Parameters:
-        results_by_lang: {language: [FertilityStats, ...]}, as produced by sweep_language.
-    Return: Full Markdown document as a string.
-    """
-    lines = [
-        "# Phase 1 Tokenizer Vocab Sweep",
-        "",
-        "Generated by `scripts/processing/sweep_tokenizer_vocab.py`. Each tokenizer is trained "
-        "from scratch (BPE, byte-level fallback, `character_coverage=0.9995`) on that language's "
-        "own cleaned training split -- no shared vocab between languages, no pretrained tokenizer "
-        "(docs/directive_phase1.md section 1). Fertility and UNK-rate are measured on a held-out "
-        "val-split sample disjoint from training.",
-        "",
-    ]
-    for lang, results in results_by_lang.items():
-        lines.append(f"## {lang.capitalize()}")
-        lines.append("")
-        lines.append("| Vocab size | Held-out words | Held-out tokens | Fertility (tokens/word) | UNK rate | Byte-fallback rate |")
-        lines.append("|---:|---:|---:|---:|---:|---:|")
-        for s in results:
-            lines.append(
-                f"| {s.vocab_size:,} | {s.words:,} | {s.tokens:,} | {s.fertility:.3f} | "
-                f"{s.unk_rate:.4%} | {s.byte_fallback_rate:.4%} |"
-            )
-        lines.append("")
-    return "\n".join(lines)
-
-
 def main() -> None:
     """
-    Purpose: CLI entry point -- sweeps both languages' vocab sizes and
-        writes the comparison report.
+    Purpose: CLI entry point -- trains every swept vocab size for each
+        requested language and prints a console summary. Doesn't write any
+        report file itself -- see module docstring.
     Parameters: None (arguments are read from sys.argv via argparse).
     Return: None.
     """
@@ -156,16 +108,8 @@ def main() -> None:
     args = parser.parse_args()
 
     repo_root = get_repo_root()
-    results_by_lang = {}
     for lang in args.lang:
-        results_by_lang[lang] = sweep_language(repo_root, lang, args.limit_docs)
-
-    report_dir = repo_root / "report" / "phase1"
-    report_dir.mkdir(parents=True, exist_ok=True)
-    md_path = report_dir / "tokenizer_sweep.md"
-    with open(md_path, "w", encoding="utf-8") as f:
-        f.write(render_markdown(results_by_lang))
-    print(f"\nWrote {md_path}")
+        sweep_language(repo_root, lang, args.limit_docs)
 
 
 if __name__ == "__main__":

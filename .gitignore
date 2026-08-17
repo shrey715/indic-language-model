@@ -195,11 +195,24 @@ ENV/
 env.bak/
 venv.bak/
 
-# Symlinked to ssd_scratch, not stored on the shared home filesystem (see
-# scripts/common/paths.py and scripts/processing/cleaning/language_id.py).
-# No trailing slash -- it's a symlink, not a real directory; see the
-# hindi/data / nepali/data comment above for why that distinction matters.
-models
+# Top-level models/ symlink to /ssd_scratch only (see scripts/common/paths.py
+# and scripts/processing/cleaning/language_id.py). Anchored with a leading
+# slash -- an earlier unanchored "models" pattern here also unintentionally
+# matched <lang>/tokenizer/models/ and <lang>/perplexity_filter/models/ at
+# any depth, which happened to be harmless for the large perplexity-filter
+# .klm binaries but wasn't actually wanted for the small tokenizer release
+# (see the tokenizer-specific rule below).
+/models
+
+# Perplexity filter binaries (~200MB/language .klm) stay out of git --
+# distributed via the private HF repo only, not committed.
+*/perplexity_filter/models
+
+# Tokenizer: all six swept per-vocab-size models are small (~20MB total,
+# both languages) and committed directly -- no separate "finalize into one
+# canonical file" step; which vocab size is chosen is documented in
+# report/phase1/figures/tables.md, and the actual .model/.vocab for any
+# swept size is already sitting right here if it's needed later.
 
 # Staging area for large binaries (tokenizers, perplexity filters, and
 # eventually model weights) that get uploaded to Drive and linked from the

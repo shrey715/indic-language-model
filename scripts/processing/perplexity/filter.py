@@ -150,7 +150,7 @@ class PerplexityFilter:
         Purpose: Persist the fitted model's binary to dest_path. Calibration
             state (threshold, reject_percentile, order) is not part of the
             binary -- callers packaging a release should also record those
-            separately (see package_release.py's model card).
+            separately (see export.py's model card).
         Parameters:
             dest_path: Destination file path for the .klm binary.
         Return: None.
