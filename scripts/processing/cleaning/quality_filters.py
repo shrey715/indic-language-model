@@ -1,11 +1,10 @@
 """
 quality_filters.py (scripts.processing.cleaning)
 
-Purpose: Cleaning and validation stage of the Phase 1 corpus pipeline (see
-docs/directive_phase1.md section 4 and the project notes). Orchestrates the
-three focused modules in this package into one clean_record() call, applied
-uniformly to every source -- downloaded (Sangraha) and manual (Wikipedia +
-news scrapes) alike -- before dedup and splitting:
+Purpose: Cleaning and validation stage of the Phase 1 corpus pipeline.
+Orchestrates the focused modules in this package into one clean_record()
+call, applied uniformly to every source -- downloaded (Sangraha) and manual
+(Wikipedia + news scrapes) alike -- before dedup and splitting:
 
   1. normalization.normalize_unicode_and_digits -- NFC normalize, decode
      HTML entities, canonicalize digits (in that specific order; see that
@@ -13,16 +12,24 @@ news scrapes) alike -- before dedup and splitting:
   2. devanagari_filter.strip_to_devanagari -- strip URLs/HTML, allow-list
      down to Devanagari script + digits + common punctuation, clean up
      whitespace.
-  3. Gopher-style heuristics (repeated-token spam, digit-heavy boilerplate,
+  3. privacy_redaction.redact_phone_numbers -- a privacy pass, not a
+     quality/language check: redacts phone-number-shaped Devanagari digit
+     runs. Must run here specifically -- after digit canonicalization (step
+     1) so Western-formatted numbers are already Devanagari, and before the
+     word-count-dependent checks below, since redaction changes word count.
+     See that module's docstring for exactly what is/isn't covered (email
+     addresses need no separate handling -- already destroyed by step 2;
+     physical addresses are out of scope entirely).
+  4. Gopher-style heuristics (repeated-token spam, digit-heavy boilerplate,
      degenerate mean word length) plus a minimum word count -- defined here
      since they're specific to clean_record's own acceptance policy, not
      reusable primitives like the modules above.
-  4. devanagari_filter.devanagari_ratio -- a post-clean re-check, since step
+  5. devanagari_filter.devanagari_ratio -- a post-clean re-check, since step
      2 can hollow out a document that was mostly non-Devanagari to begin with.
-  5. prose_structure.is_list_like -- rejects documents shaped like a table
+  6. prose_structure.is_list_like -- rejects documents shaped like a table
      or list rather than sentences, e.g. EasyOCR reading a government
      candidate-list PDF as a run of names, genders, and district labels.
-  6. language_id.is_wrong_language -- the one check in this pipeline that
+  7. language_id.is_wrong_language -- the one check in this pipeline that
      actually identifies *which* language a document is written in, not
      just whether it looks like Devanagari-script prose; run last (after
      every cheaper structural check has had a chance to reject first) since
@@ -75,6 +82,7 @@ from scripts.processing.cleaning.devanagari_filter import (
     digit_ratio,
     strip_to_devanagari,
 )
+from scripts.processing.cleaning.privacy_redaction import redact_phone_numbers
 from scripts.processing.cleaning.prose_structure import is_list_like
 from scripts.processing.cleaning.language_id import DEFAULT_REJECT_CONFIDENCE, is_wrong_language
 
@@ -111,6 +119,8 @@ def clean_record(
 
     if not text:
         return None, "empty_after_clean"
+
+    text = redact_phone_numbers(text)
 
     words = text.split()
     word_count = len(words)

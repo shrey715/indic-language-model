@@ -11,7 +11,7 @@ Each of `hindi/` and `nepali/` mirrors the same layout:
 ```
 <lang>/
 ├── data/                # raw + processed corpus (gitignored -- see Corpus below)
-├── tokenizer/models/    # all 6 swept BPE vocab sizes, trained from scratch, committed directly
+├── tokenizer/models/    # all 5 swept BPE vocab sizes, trained from scratch, committed directly
 ├── perplexity_filter/   # calibrated KenLM fluency filter used during cleaning (exported artifact only, see below)
 ├── configs/, model/, train/, eval/  # Phase 2 (not yet started)
 ```
@@ -33,7 +33,7 @@ Runs the pipeline end to end from already-collected raw data: cleaning/dedup/spl
 
 ## Tokenizer
 
-Both languages' BPE tokenizers (SentencePiece, trained from scratch on this project's own corpus -- no pretrained vocabulary) are committed directly in this repo, all 6 swept vocab sizes (8k-64k) for each language:
+Both languages' BPE tokenizers (SentencePiece, trained from scratch on this project's own corpus -- no pretrained vocabulary) are committed directly in this repo, all 5 swept vocab sizes (4k-64k) for each language:
 
 - [`hindi/tokenizer/models/`](hindi/tokenizer/models/)
 - [`nepali/tokenizer/models/`](nepali/tokenizer/models/)

@@ -31,10 +31,15 @@ while not (_repo_root / "pyproject.toml").exists():
 sys.path.insert(0, str(_repo_root))
 
 import argparse
-import json
 
 from scripts.common.paths import get_repo_root
-from scripts.processing.tokenizer.train import VOCAB_SWEEP, extract_corpus_file, measure_fertility, train_bpe_tokenizer
+from scripts.processing.tokenizer.train import (
+    VOCAB_SWEEP,
+    extract_corpus_file,
+    load_held_out_texts,
+    measure_fertility,
+    train_bpe_tokenizer,
+)
 
 LANG = "nepali"
 HELD_OUT_SAMPLE_SIZE = 20_000  # documents from val.jsonl used to score fertility/UNK-rate
@@ -88,17 +93,7 @@ def main() -> None:
     n_docs = extract_corpus_file(train_jsonl, corpus_path, max_docs=args.limit_docs)
     print(f"  {n_docs:,} documents written to {corpus_path}")
 
-    held_out_texts = []
-    with open(val_jsonl, "r", encoding="utf-8") as f:
-        for i, line in enumerate(f):
-            if i >= HELD_OUT_SAMPLE_SIZE:
-                break
-            line = line.strip()
-            if not line:
-                continue
-            text = json.loads(line).get("text", "")
-            if text:
-                held_out_texts.append(text)
+    held_out_texts = load_held_out_texts(val_jsonl, HELD_OUT_SAMPLE_SIZE)
     print(f"  {len(held_out_texts):,} held-out documents from {val_jsonl} for fertility measurement")
 
     vocab_sizes = VOCAB_SWEEP if args.sweep else [args.vocab_size]

@@ -208,11 +208,21 @@ venv.bak/
 # distributed via the private HF repo only, not committed.
 */perplexity_filter/models
 
-# Tokenizer: all six swept per-vocab-size models are small (~20MB total,
+# Tokenizer: all five swept per-vocab-size models are small (~20MB total,
 # both languages) and committed directly -- no separate "finalize into one
 # canonical file" step; which vocab size is chosen is documented in
 # report/phase1/figures/tables.md, and the actual .model/.vocab for any
 # swept size is already sitting right here if it's needed later.
+
+# Intermediate plain-text corpus SentencePiece trains on (extracted from
+# train.jsonl by extract_corpus_file, multi-GB per language, fully
+# regenerable) -- must never be committed. Confirmed the hard way
+# (2026-08-18): a git client tried to add a 5.2GB copy of this file
+# straight into the index once, and again -- as ".nfs<hex>", NFS's
+# silly-rename artifact for a file deleted while still held open by
+# another process -- the moment the first attempt was killed mid-hash.
+*/tokenizer/_train_corpus.txt
+.nfs*
 
 # Staging area for large binaries (tokenizers, perplexity filters, and
 # eventually model weights) that get uploaded to Drive and linked from the
