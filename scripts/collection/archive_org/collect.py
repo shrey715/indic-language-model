@@ -16,12 +16,19 @@ research User-Agent and rate-limits requests (metadata + text fetch = 2
 requests per item; a full 45k-item Hindi scan is a lot of requests, so the
 delay matters for being a good citizen, not just formally allowed).
 
-Text source: each DLI item's "<basename>_djvu.txt" file is the OCR output
-from the original scanning project -- picked over the alternative hOCR/XML
-files since it's already plain text, no markup stripping needed (see
-search.py's module docstring for how "genuine DLI" was verified, and why
-the naive language-tag search across all of archive.org would have pulled
-in spam).
+Text source: each DLI item's "<basename>_djvu.xml" file -- a per-page OCR
+export (one <OBJECT> element per page, nested down to individual <WORD>
+elements) -- not the sibling "_djvu.txt" plain-text file, which was
+confirmed to carry no page-boundary markers at all (checked directly
+against a real item: zero form-feed characters, one continuous text
+stream). Per-page granularity matters here specifically because whole-book
+perplexity scoring (scripts/processing/perplexity/filter.py) means a book
+with badly garbled OCR on its title/stamp pages gets rejected in its
+entirety even when hundreds of pages of genuinely fluent body text follow;
+scoring one page at a time lets the bad pages get rejected on their own
+instead of taking the whole book down with them (see search.py's module
+docstring for how "genuine DLI" was verified, and why the naive
+language-tag search across all of archive.org would have pulled in spam).
 
 Usage:
     uv run scripts/collection/archive_org/collect.py --lang hindi --limit 50 --dry-run
@@ -46,9 +53,10 @@ import json
 import logging
 import re
 import unicodedata
+import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import requests
 
@@ -97,8 +105,10 @@ MODES = {
 @dataclass
 class ArchiveOrgRecord:
     """
-    Purpose: One accepted archive.org DLI book, in the manual-corpus record
-        shape every other source uses.
+    Purpose: One accepted page from an archive.org DLI book, in the
+        manual-corpus record shape every other source uses. One book now
+        yields many of these (one per surviving page) rather than one
+        record for the whole book -- see collect_item's docstring for why.
     Parameters: N/A (dataclass; fields below double as constructor args).
     Return: N/A.
     """
@@ -111,22 +121,57 @@ class ArchiveOrgRecord:
     language: str
     word_count: int
     document_title: str
+    page_number: int
     collection_method: str = "archive_org_dli_collector"
 
 
-def find_djvu_text_filename(metadata: Dict[str, Any]) -> Optional[str]:
+def find_ocr_filename(metadata: Dict[str, Any]) -> Optional[str]:
     """
-    Purpose: Locate the OCR plain-text file in an archive.org item's file
-        listing -- named "<something>_djvu.txt" by convention.
+    Purpose: Locate the per-page OCR XML file in an archive.org item's file
+        listing -- named "<something>_djvu.xml" by convention.
     Parameters:
         metadata: Parsed JSON from https://archive.org/metadata/<identifier>.
     Return: The file's name (not full URL), or None if no such file exists.
     """
     for f in metadata.get("files", []):
         name = f.get("name", "")
-        if name.endswith("_djvu.txt"):
+        if name.endswith("_djvu.xml"):
             return name
     return None
+
+
+def extract_pages(xml_content: str) -> List[str]:
+    """
+    Purpose: Parse one item's DjVu XML OCR export into per-page raw text.
+        Schema (confirmed against a real item, 2026-08-17): <DjVuXML><BODY>
+        contains one <OBJECT> element per page; each nests down through
+        <PAGECOLUMN>/<REGION>/<PARAGRAPH>/<LINE> to individual <WORD>
+        elements holding one OCR'd word each (plus an x-confidence
+        attribute per word, unused here but available if word-level
+        filtering is ever worth adding). Malformed XML (truncated download,
+        a non-OCR item) yields an empty list rather than raising, since a
+        single bad item shouldn't abort the whole collection run.
+    Parameters:
+        xml_content: Raw text of a "_djvu.xml" file.
+    Return: List of one raw text string per page, in document order, words
+        space-joined and lines newline-joined (no cleaning applied here --
+        see clean_ocr_text, run per page by the caller).
+    """
+    try:
+        root = ET.fromstring(xml_content)
+    except ET.ParseError:
+        return []
+
+    pages = []
+    for obj in root.iter("OBJECT"):
+        lines = []
+        for line in obj.iter("LINE"):
+            words = [w.text for w in line.iter("WORD") if w.text]
+            if words:
+                lines.append(" ".join(words))
+        if lines:
+            pages.append("\n".join(lines))
+    return pages
 
 
 def clean_ocr_text(raw_text: str) -> str:
@@ -137,7 +182,7 @@ def clean_ocr_text(raw_text: str) -> str:
         tidies whitespace and keeps digits from diluting the Devanagari-ratio
         check below).
     Parameters:
-        raw_text: Raw text from a "_djvu.txt" file.
+        raw_text: Raw text of one page, as extracted by extract_pages.
     Return: Whitespace-normalized, digit-canonicalized text.
     """
     text = unicodedata.normalize("NFC", raw_text)
@@ -147,20 +192,24 @@ def clean_ocr_text(raw_text: str) -> str:
     return text.strip()
 
 
-def collect_item(identifier: str, lang: str, publisher: str, session: requests.Session) -> Optional[ArchiveOrgRecord]:
+def collect_item(identifier: str, lang: str, publisher: str, session: requests.Session) -> List[ArchiveOrgRecord]:
     """
-    Purpose: Fetch one archive.org item's metadata and OCR text, apply the
-        lightweight word-count/Devanagari-ratio filter, and build a record
-        if accepted. This filter is the only thing standing between a
-        "broad" mode search and spam/junk content (see search.py's module
+    Purpose: Fetch one archive.org item's metadata and per-page OCR XML,
+        apply the lightweight word-count/Devanagari-ratio filter to each
+        page independently, and build one record per surviving page (not
+        one record for the whole book -- see extract_pages's docstring and
+        this module's docstring for why per-page granularity is the
+        point). For "broad" mode this filter is the only thing standing
+        between the search and spam/junk content (see search.py's module
         docstring) -- it isn't optional the way it might look for "dli"
         mode, where the namespace itself already does most of the work.
     Parameters:
         identifier: archive.org item identifier (e.g. "in.ernet.dli.2015.345842").
         lang: Language name ("hindi" or "nepali").
-        publisher: Publisher tag to stamp on the record (MODES[mode]["publisher"]).
+        publisher: Publisher tag to stamp on records (MODES[mode]["publisher"]).
         session: Shared requests.Session.
-    Return: ArchiveOrgRecord on success, or None if rejected/unfetchable.
+    Return: List of accepted ArchiveOrgRecord (one per surviving page),
+        possibly empty if the item is unfetchable or every page is rejected.
     """
     try:
         meta_resp = session.get(METADATA_URL.format(identifier=identifier), timeout=REQUEST_TIMEOUT)
@@ -168,45 +217,55 @@ def collect_item(identifier: str, lang: str, publisher: str, session: requests.S
         metadata = meta_resp.json()
     except (requests.RequestException, ValueError) as e:
         logger.warning(f"  {identifier}: metadata fetch failed ({e})")
-        return None
+        return []
 
-    txt_filename = find_djvu_text_filename(metadata)
-    if txt_filename is None:
-        return None
+    xml_filename = find_ocr_filename(metadata)
+    if xml_filename is None:
+        return []
 
     try:
-        text_resp = session.get(DOWNLOAD_URL.format(identifier=identifier, filename=txt_filename), timeout=REQUEST_TIMEOUT)
-        text_resp.raise_for_status()
+        xml_resp = session.get(DOWNLOAD_URL.format(identifier=identifier, filename=xml_filename), timeout=REQUEST_TIMEOUT)
+        xml_resp.raise_for_status()
     except requests.RequestException as e:
-        logger.warning(f"  {identifier}: text download failed ({e})")
-        return None
+        logger.warning(f"  {identifier}: OCR XML download failed ({e})")
+        return []
 
-    text = clean_ocr_text(text_resp.text)
-    if not text:
-        return None
-
-    word_count = len(text.split())
-    if word_count < MIN_WORD_COUNT:
-        return None
-
-    non_spaces = [c for c in text if not c.isspace()]
-    dev_ratio = len(DEVANAGARI_REGEX.findall(text)) / max(len(non_spaces), 1)
-    if dev_ratio < MIN_DEVANAGARI_RATIO:
-        return None
+    raw_pages = extract_pages(xml_resp.text)
+    if not raw_pages:
+        return []
 
     title = metadata.get("metadata", {}).get("title") or identifier
     published_at = metadata.get("metadata", {}).get("date") or ""
+    fetched_at = datetime.now(timezone.utc).isoformat()
+    url = f"https://archive.org/details/{identifier}"
 
-    return ArchiveOrgRecord(
-        text=text,
-        url=f"https://archive.org/details/{identifier}",
-        publisher=publisher,
-        published_at=published_at,
-        fetched_at=datetime.now(timezone.utc).isoformat(),
-        language=lang,
-        word_count=word_count,
-        document_title=title,
-    )
+    records: List[ArchiveOrgRecord] = []
+    for page_number, raw_page in enumerate(raw_pages, start=1):
+        text = clean_ocr_text(raw_page)
+        if not text:
+            continue
+
+        word_count = len(text.split())
+        if word_count < MIN_WORD_COUNT:
+            continue
+
+        non_spaces = [c for c in text if not c.isspace()]
+        dev_ratio = len(DEVANAGARI_REGEX.findall(text)) / max(len(non_spaces), 1)
+        if dev_ratio < MIN_DEVANAGARI_RATIO:
+            continue
+
+        records.append(ArchiveOrgRecord(
+            text=text,
+            url=url,
+            publisher=publisher,
+            published_at=published_at,
+            fetched_at=fetched_at,
+            language=lang,
+            word_count=word_count,
+            document_title=title,
+            page_number=page_number,
+        ))
+    return records
 
 
 def run(lang: str, repo_root: Path, mode: str, limit: Optional[int], dry_run: bool) -> None:
@@ -254,12 +313,13 @@ def run(lang: str, repo_root: Path, mode: str, limit: Optional[int], dry_run: bo
                 yield identifier
 
     id_iter = unvisited_identifiers()
-    accepted = 0
+    books_accepted = 0
+    pages_accepted = 0
     seen = 0
     total_words = 0
 
     with open(out_path, "a", encoding="utf-8") as out_f, concurrent.futures.ThreadPoolExecutor(max_workers=MAX_WORKERS) as executor:
-        while not (limit and accepted >= limit):
+        while not (limit and books_accepted >= limit):
             batch = list(itertools.islice(id_iter, MAX_WORKERS))
             if not batch:
                 break
@@ -271,15 +331,19 @@ def run(lang: str, repo_root: Path, mode: str, limit: Optional[int], dry_run: bo
                 identifier = futures[future]
                 seen += 1
                 try:
-                    record = future.result()
+                    records = future.result()
                 except Exception as e:
                     logger.warning(f"  {identifier}: unexpected error ({e})")
                     continue
-                if record is not None:
-                    out_f.write(json.dumps(asdict(record), ensure_ascii=False) + "\n")
-                    accepted += 1
-                    total_words += record.word_count
-                    logger.info(f"[{lang.upper()}] Accepted {accepted}: {identifier} ({record.word_count:,} words) -- {record.document_title[:60]}")
+                if records:
+                    books_accepted += 1
+                    book_words = 0
+                    for record in records:
+                        out_f.write(json.dumps(asdict(record), ensure_ascii=False) + "\n")
+                        pages_accepted += 1
+                        book_words += record.word_count
+                    total_words += book_words
+                    logger.info(f"[{lang.upper()}] Accepted {books_accepted}: {identifier} ({len(records)} page(s), {book_words:,} words) -- {records[0].document_title[:60]}")
 
             # Flush the output file and save the checkpoint together after
             # every batch (not just periodically) -- a 6-hour SLURM wall-
@@ -296,11 +360,11 @@ def run(lang: str, repo_root: Path, mode: str, limit: Optional[int], dry_run: bo
             out_f.flush()
             state.save()
             if seen % 200 < MAX_WORKERS:
-                logger.info(f"  ... {seen:,} items checked, {accepted:,} accepted ({total_words:,} words so far)")
+                logger.info(f"  ... {seen:,} items checked, {books_accepted:,} books / {pages_accepted:,} pages accepted ({total_words:,} words so far)")
 
-        if limit and accepted >= limit:
+        if limit and books_accepted >= limit:
             logger.info(f"[{lang.upper()}] Reached --limit ({limit}); stopping.")
-    logger.info(f"[{lang.upper()}] Finished: {accepted:,} book(s) accepted ({total_words:,} words) out of {seen:,} newly-checked item(s).")
+    logger.info(f"[{lang.upper()}] Finished: {books_accepted:,} book(s) / {pages_accepted:,} page(s) accepted ({total_words:,} words) out of {seen:,} newly-checked item(s).")
 
 
 def main() -> None:

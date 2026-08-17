@@ -318,8 +318,7 @@ def scrape_publisher(
             concurrently -- never share a file. Concurrent writers to one
             shared CrawlState/output file would race (lost checkpoint
             updates, possible interleaved/corrupted JSONL lines on a large
-            write) exactly the
-            way sharded OCR output would have, see ocr.py's shard_suffix.
+            write), hence the per-shard suffix instead.
             records.py's manual loader glob-matches every *.jsonl
             regardless of name, so sharded files need no merge step.
     Return: None.

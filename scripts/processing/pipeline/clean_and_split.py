@@ -18,7 +18,14 @@ Tracks manual-vs-downloaded word provenance at every stage so the >=20%
 manual-token floor can be verified end to end, not just on the raw inputs
 (see stats/corpus_stats.py, which reads this script's pipeline_stats.json output).
 
-Three performance choices worth knowing about:
+Manual is processed to completion before downloaded, not interleaved --
+this matters when --downloaded-kept-ratio is set (see run()'s docstring):
+downloaded's cap is measured against manual's actual final *kept* word
+count, which isn't known until manual has finished, so manual has to go
+first. Without that flag, order doesn't affect the result, just makes the
+progress log read manual-then-downloaded instead of interleaved.
+
+Four performance choices worth knowing about:
   - The clean + MinHash-compute step is CPU-bound and embarrassingly
     parallel per document, so it runs in a worker process pool
     (dedup.compute_minhash). The exact-hash/LSH insert step is inherently
@@ -36,10 +43,16 @@ Three performance choices worth knowing about:
     (see split_bucket) rather than collecting everything into memory and
     shuffling -- Sangraha alone is ~400M words per language, so this keeps
     memory bounded and lets output be streamed straight to disk.
+  - Manual and downloaded each get their own worker Pool (run_phase() opens
+    one per phase) rather than sharing a single pool across both -- simpler
+    than keeping one pool alive across the phase boundary, and the
+    per-phase pool startup cost is negligible next to how long each phase
+    actually takes.
 
 Usage:
     uv run scripts/processing/pipeline/clean_and_split.py --lang nepali --limit 50000 --dry-run
     uv run scripts/processing/pipeline/clean_and_split.py --lang nepali
+    uv run scripts/processing/pipeline/clean_and_split.py --lang hindi --downloaded-kept-ratio 3
 """
 
 from __future__ import annotations
@@ -62,7 +75,7 @@ from dataclasses import asdict
 from typing import Optional, Tuple
 
 from scripts.common.paths import get_repo_root
-from scripts.processing.common.records import Record, iter_all_sources
+from scripts.processing.common.records import Record, iter_downloaded, iter_manual
 from scripts.processing.dedup.dedup import DEFAULT_NUM_PERM, DEFAULT_SHINGLE_SIZE, DEFAULT_THRESHOLD, Deduplicator, compute_minhash
 from scripts.processing.perplexity.filter import DEFAULT_REJECT_PERCENTILE, build_calibrated_filter
 from scripts.processing.cleaning.quality_filters import MIN_DEVANAGARI_RATIO, MIN_WORD_COUNT, clean_record
@@ -145,12 +158,15 @@ def run(
     reject_percentile: float = DEFAULT_REJECT_PERCENTILE,
     workers: int = 8,
     limit: Optional[int] = None,
+    downloaded_kept_ratio: Optional[float] = None,
     dry_run: bool = False,
 ) -> dict:
     """
     Purpose: Run the full clean -> perplexity-filter -> dedup -> split
         pipeline for one language, writing train/val/test jsonl files and a
-        pipeline_stats.json summary (unless dry_run).
+        pipeline_stats.json summary (unless dry_run). Processes manual
+        sources to completion first, then downloaded -- see
+        downloaded_kept_ratio for why manual goes first.
     Parameters:
         lang: Language name ("hindi" or "nepali").
         repo_root: Repository root path.
@@ -163,7 +179,20 @@ def run(
         test_frac: Target fraction of kept documents assigned to "test".
         reject_percentile: Passed through to perplexity.filter.build_calibrated_filter.
         workers: Number of worker processes for the clean + MinHash-compute pool.
-        limit: Optional cap on total raw records processed (for testing).
+        limit: Optional cap on total raw records processed across both
+            phases combined (for testing).
+        downloaded_kept_ratio: If set, manual is processed to completion
+            first (unconditionally), then downloaded is processed only
+            until downloaded's own *kept* word count reaches this multiple
+            of manual's final kept word count -- e.g. 3.0 targets a 3:1
+            kept downloaded:manual ratio (25% manual share), comfortably
+            above the 20% floor. Measured against manual's actual post-
+            filter yield, not an estimated raw-word ratio, since survival
+            rates differ sharply by provenance (manual runs ~4x more
+            aggressive rejection than downloaded in practice, so a raw-word
+            cap doesn't reliably hit a target kept-word ratio). None
+            (default) processes all downloaded input, matching prior
+            behavior.
         dry_run: If True, compute everything but write no output files.
     Return: Stats dict (same content written to pipeline_stats.json).
     """
@@ -177,7 +206,7 @@ def run(
 
     print(f"[{lang.upper()}] Fitting perplexity filter on trusted prose sources...")
     perp_filter = build_calibrated_filter(lang, repo_root, reject_percentile=reject_percentile)
-    print(f"  vocab={len(perp_filter.model.unigram_counts):,} threshold(p{reject_percentile})={perp_filter.threshold:.1f}")
+    print(f"  vocab={perp_filter.model.vocab_size:,} threshold(p{reject_percentile})={perp_filter.threshold:.1f}")
 
     dedup = Deduplicator(num_perm=num_perm, threshold=threshold, shingle_size=shingle_size)
     counts = {p: Counter() for p in ("downloaded", "manual")}
@@ -188,58 +217,93 @@ def run(
     start = time.time()
     processed = 0
 
-    def source_iter():
+    def handle_result(raw: Record, cleaned: Optional[Record], reason: Optional[str], mh) -> None:
         """
-        Purpose: Yield (record, config...) argument tuples for _prepare_star(),
-            capped at limit if given.
-        Parameters: None (closes over lang, repo_root, limit, min_words,
-            min_devanagari_ratio, num_perm, shingle_size).
-        Return: Generator of argument tuples.
+        Purpose: Apply the perplexity/dedup/split logic to one worker
+            result and update the shared counters/output files -- the
+            per-record pipeline logic shared by both phases (manual,
+            downloaded) below, factored out so neither phase duplicates it.
+        Parameters: (raw, cleaned, reason, mh) as returned by _prepare_star.
+        Return: None (mutates processed/counts/rejection_reasons/split_counts/split_words/out_files).
         """
-        for i, raw in enumerate(iter_all_sources(lang, repo_root)):
-            if limit and i >= limit:
-                return
-            yield (raw, min_words, min_devanagari_ratio, num_perm, shingle_size)
+        nonlocal processed
+        prov = raw.provenance
+        counts[prov]["seen"] += 1
+        counts[prov]["words_seen"] += raw.word_count
+        processed += 1
 
-    with multiprocessing.Pool(processes=workers) as pool:
-        for raw, cleaned, reason, mh in pool.imap_unordered(_prepare_star, source_iter(), chunksize=200):
-            prov = raw.provenance
-            counts[prov]["seen"] += 1
-            counts[prov]["words_seen"] += raw.word_count
-            processed += 1
+        if cleaned is None:
+            counts[prov]["clean_rejected"] += 1
+            rejection_reasons[reason] += 1
+            return
 
-            if cleaned is None:
-                counts[prov]["clean_rejected"] += 1
-                rejection_reasons[reason] += 1
-                continue
+        is_high_perplexity, _ = perp_filter.is_high_perplexity(cleaned.text)
+        if is_high_perplexity:
+            counts[prov]["perplexity_rejected"] += 1
+            rejection_reasons["high_perplexity"] += 1
+            return
 
-            is_high_perplexity, _ = perp_filter.is_high_perplexity(cleaned.text)
-            if is_high_perplexity:
-                counts[prov]["perplexity_rejected"] += 1
-                rejection_reasons["high_perplexity"] += 1
-                continue
+        is_dup, _ = dedup.check_prepared(cleaned, mh)
+        if is_dup:
+            counts[prov]["dedup_rejected"] += 1
+            return
 
-            is_dup, _ = dedup.check_prepared(cleaned, mh)
-            if is_dup:
-                counts[prov]["dedup_rejected"] += 1
-                continue
+        counts[prov]["kept"] += 1
+        counts[prov]["words_kept"] += cleaned.word_count
+        bucket = split_bucket(cleaned.text, val_frac, test_frac)
+        split_counts[bucket] += 1
+        split_words[bucket] += cleaned.word_count
+        split_counts[f"{bucket}_{prov}"] += 1
+        split_words[f"{bucket}_{prov}"] += cleaned.word_count
 
-            counts[prov]["kept"] += 1
-            counts[prov]["words_kept"] += cleaned.word_count
-            bucket = split_bucket(cleaned.text, val_frac, test_frac)
-            split_counts[bucket] += 1
-            split_words[bucket] += cleaned.word_count
-            split_counts[f"{bucket}_{prov}"] += 1
-            split_words[f"{bucket}_{prov}"] += cleaned.word_count
+        if not dry_run:
+            out_files[bucket].write(json.dumps(asdict(cleaned), ensure_ascii=False) + "\n")
 
-            if not dry_run:
-                out_files[bucket].write(json.dumps(asdict(cleaned), ensure_ascii=False) + "\n")
+        if processed % 50_000 == 0:
+            elapsed = time.time() - start
+            rate = processed / elapsed if elapsed > 0 else 0
+            print(f"  ... {processed:,} processed ({rate:.0f}/s) | kept: "
+                  f"downloaded={counts['downloaded']['kept']:,} manual={counts['manual']['kept']:,}")
 
-            if processed % 50_000 == 0:
-                elapsed = time.time() - start
-                rate = processed / elapsed if elapsed > 0 else 0
-                print(f"  ... {processed:,} processed ({rate:.0f}/s) | kept: "
-                      f"downloaded={counts['downloaded']['kept']:,} manual={counts['manual']['kept']:,}")
+    def run_phase(record_iter, stop_when_downloaded_kept_reaches: Optional[float] = None) -> None:
+        """
+        Purpose: Run one phase's records (manual, or downloaded) through
+            the worker pool to completion, or until `limit` /
+            stop_when_downloaded_kept_reaches is hit.
+        Parameters:
+            record_iter: Generator of raw Records for this phase (iter_manual or iter_downloaded).
+            stop_when_downloaded_kept_reaches: If set, stop once
+                counts["downloaded"]["words_kept"] reaches this value
+                (only meaningful during the downloaded phase).
+        Return: None.
+        """
+        def arg_iter():
+            for raw in record_iter:
+                if limit and processed >= limit:
+                    return
+                yield (raw, min_words, min_devanagari_ratio, num_perm, shingle_size)
+
+        with multiprocessing.Pool(processes=workers) as pool:
+            for raw, cleaned, reason, mh in pool.imap_unordered(_prepare_star, arg_iter(), chunksize=200):
+                handle_result(raw, cleaned, reason, mh)
+                if limit and processed >= limit:
+                    break
+                if stop_when_downloaded_kept_reaches is not None and counts["downloaded"]["words_kept"] >= stop_when_downloaded_kept_reaches:
+                    break
+
+    print(f"[{lang.upper()}] Phase 1: processing manual sources in full...")
+    run_phase(iter_manual(lang, repo_root))
+    print(f"  manual: {counts['manual']['seen']:,} seen -> {counts['manual']['kept']:,} kept ({counts['manual']['words_kept']:,} words)")
+
+    downloaded_kept_cap = None
+    if downloaded_kept_ratio is not None:
+        downloaded_kept_cap = downloaded_kept_ratio * counts["manual"]["words_kept"]
+        print(f"[{lang.upper()}] Phase 2: processing downloaded sources, capped at "
+              f"{downloaded_kept_ratio:g}x manual's kept words ({downloaded_kept_cap:,.0f} words)...")
+    else:
+        print(f"[{lang.upper()}] Phase 2: processing downloaded sources in full...")
+    run_phase(iter_downloaded(lang, repo_root), stop_when_downloaded_kept_reaches=downloaded_kept_cap)
+    print(f"  downloaded: {counts['downloaded']['seen']:,} seen -> {counts['downloaded']['kept']:,} kept ({counts['downloaded']['words_kept']:,} words)")
 
     if not dry_run:
         for f in out_files.values():
@@ -304,7 +368,8 @@ def main() -> None:
     parser.add_argument("--test-frac", type=float, default=DEFAULT_TEST_FRAC)
     parser.add_argument("--reject-percentile", type=float, default=DEFAULT_REJECT_PERCENTILE, help="Perplexity-filter rejection threshold, as a percentile of the trusted-source calibration distribution")
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--limit", type=int, default=None, help="Cap total raw records processed (for testing)")
+    parser.add_argument("--limit", type=int, default=None, help="Cap total raw records processed across both phases combined (for testing)")
+    parser.add_argument("--downloaded-kept-ratio", type=float, default=None, help="Process manual to completion first, then cap downloaded (Sangraha) processing once its own KEPT word count reaches this multiple of manual's final kept word count, e.g. 3.0 for a 3:1 kept ratio (25%% manual share). Manual is always processed in full.")
     parser.add_argument("--dry-run", action="store_true", help="Compute everything but write no output files")
     args = parser.parse_args()
 
@@ -320,6 +385,7 @@ def main() -> None:
         reject_percentile=args.reject_percentile,
         workers=args.workers,
         limit=args.limit,
+        downloaded_kept_ratio=args.downloaded_kept_ratio,
         dry_run=args.dry_run,
     )
 

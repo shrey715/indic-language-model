@@ -201,6 +201,18 @@ venv.bak/
 # hindi/data / nepali/data comment above for why that distinction matters.
 models
 
+# Staging area for large binaries (tokenizers, perplexity filters, and
+# eventually model weights) that get uploaded to Drive and linked from the
+# top-level README rather than committed -- same "no data files in git, no
+# LFS" rule as hindi/data and models above, just for the pre-upload staging
+# copies specifically.
+drive_uploads
+
+# Personal publish tooling (pushes this project's deliverables to the
+# author's own private Hugging Face account) -- kept local, not part of the
+# graded deliverable itself, on explicit user instruction 2026-08-17.
+scripts/publish
+
 # Spyder project settings
 .spyderproject
 .spyproject

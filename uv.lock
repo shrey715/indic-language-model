@@ -1153,6 +1153,7 @@ dependencies = [
     { name = "huggingface-hub" },
     { name = "indic-nlp-library" },
     { name = "ipykernel" },
+    { name = "kenlm" },
     { name = "lxml" },
     { name = "matplotlib" },
     { name = "nbconvert" },
@@ -1185,6 +1186,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=0.16.0" },
     { name = "indic-nlp-library" },
     { name = "ipykernel", specifier = ">=7.3.0" },
+    { name = "kenlm", directory = "../../../ssd_scratch/shreyas.deb/kenlm" },
     { name = "lxml" },
     { name = "matplotlib" },
     { name = "nbconvert", specifier = ">=7.17.1" },
@@ -1389,6 +1391,11 @@ sdist = { url = "https://files.pythonhosted.org/packages/49/f3/45890c1b314f0d04e
 wheels = [
     { url = "https://files.pythonhosted.org/packages/f2/ac/52f4e86d1924a7fc05af3aeb34488570eccc39b4af90530dd6acecdf16b5/justext-3.0.2-py2.py3-none-any.whl", hash = "sha256:62b1c562b15c3c6265e121cc070874243a443bfd53060e869393f09d6b6cc9a7", size = 837940, upload-time = "2025-02-25T20:21:44.179Z" },
 ]
+
+[[package]]
+name = "kenlm"
+version = "0.2.0"
+source = { directory = "../../../ssd_scratch/shreyas.deb/kenlm" }
 
 [[package]]
 name = "kiwisolver"

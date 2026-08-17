@@ -3,13 +3,13 @@ filter.py (scripts.processing.perplexity)
 
 Purpose: Final fluency gate for the Phase 1 corpus pipeline, run after
 scripts/processing/cleaning/quality_filters.clean_record (docs/directive_phase1.md
-section 4). Scores each cleaned document against trigram_model.WordTrigramModel
-and rejects documents whose perplexity is an outlier relative to known-good
-text -- catching garbled OCR, boilerplate, and other degenerate-but-
-technically-Devanagari content that passes every character-level and
-structural check in quality_filters.py but still doesn't read as fluent
-prose. See trigram_model.py's module docstring for the modeling choices
-(from-scratch training, stupid-backoff smoothing).
+section 4). Scores each cleaned document against ngram_model.NgramLanguageModel
+(KenLM, Kneser-Ney smoothing) and rejects documents whose perplexity is an
+outlier relative to known-good text -- catching garbled OCR, boilerplate,
+and other degenerate-but-technically-Devanagari content that passes every
+character-level and structural check in quality_filters.py but still
+doesn't read as fluent prose. See ngram_model.py's module docstring for the
+modeling choices (KenLM, matching AI4Bharat's own Sangraha methodology).
 
 Calibration, not a magic threshold: raw perplexity magnitude depends on
 training-sample size and smoothing, so a fixed cutoff picked by eye would be
@@ -59,7 +59,7 @@ from typing import Iterable, List, Tuple
 from scripts.common.paths import get_repo_root
 from scripts.processing.common.records import iter_manual
 from scripts.processing.cleaning.quality_filters import clean_record
-from scripts.processing.perplexity.trigram_model import DEFAULT_BACKOFF_WEIGHT, WordTrigramModel
+from scripts.processing.perplexity.ngram_model import DEFAULT_NGRAM_ORDER, NgramLanguageModel
 
 DEFAULT_REJECT_PERCENTILE = 99.0
 DEFAULT_TRAIN_WORD_CAP = 3_000_000
@@ -98,27 +98,29 @@ TRUSTED_PROSE_SOURCES = {
     "mofa_nepal",
     "abplive_hindi",
     "livehindustan",
+    "prabhatkhabar",
+    "ratopati",
 }
 
 
 class PerplexityFilter:
     """
-    Purpose: Wraps WordTrigramModel with data-driven threshold calibration
+    Purpose: Wraps NgramLanguageModel with data-driven threshold calibration
         (see module docstring) so callers get a simple accept/reject
         decision instead of having to interpret raw perplexity numbers.
     Parameters: N/A (class; see __init__).
     Return: N/A.
     """
 
-    def __init__(self, backoff_weight: float = DEFAULT_BACKOFF_WEIGHT, reject_percentile: float = DEFAULT_REJECT_PERCENTILE):
+    def __init__(self, order: int = DEFAULT_NGRAM_ORDER, reject_percentile: float = DEFAULT_REJECT_PERCENTILE):
         """
         Purpose: Configure an unfitted filter.
         Parameters:
-            backoff_weight: Passed through to WordTrigramModel.
+            order: N-gram order, passed through to NgramLanguageModel.
             reject_percentile: Percentile of the calibration set's perplexity distribution used as the rejection threshold.
         Return: None.
         """
-        self.model = WordTrigramModel(backoff_weight=backoff_weight)
+        self.model = NgramLanguageModel(order=order)
         self.reject_percentile = reject_percentile
         self.threshold: float = float("inf")
 
@@ -143,6 +145,18 @@ class PerplexityFilter:
         idx = min(int(len(scores) * self.reject_percentile / 100), len(scores) - 1)
         self.threshold = scores[idx]
 
+    def save(self, dest_path: Path) -> None:
+        """
+        Purpose: Persist the fitted model's binary to dest_path. Calibration
+            state (threshold, reject_percentile, order) is not part of the
+            binary -- callers packaging a release should also record those
+            separately (see package_release.py's model card).
+        Parameters:
+            dest_path: Destination file path for the .klm binary.
+        Return: None.
+        """
+        self.model.save(dest_path)
+
     def is_high_perplexity(self, text: str) -> Tuple[bool, float]:
         """
         Purpose: Score one document and decide whether it's a fluency
@@ -160,7 +174,7 @@ def build_calibrated_filter(
     repo_root,
     train_word_cap: int = DEFAULT_TRAIN_WORD_CAP,
     calibration_word_cap: int = DEFAULT_CALIBRATION_WORD_CAP,
-    backoff_weight: float = DEFAULT_BACKOFF_WEIGHT,
+    order: int = DEFAULT_NGRAM_ORDER,
     reject_percentile: float = DEFAULT_REJECT_PERCENTILE,
 ) -> PerplexityFilter:
     """
@@ -179,7 +193,7 @@ def build_calibrated_filter(
         repo_root: Repository root path.
         train_word_cap: Stop accumulating training text after roughly this many words.
         calibration_word_cap: Stop accumulating calibration text (from the shuffled order immediately following the training slice) after roughly this many words.
-        backoff_weight: Passed through to PerplexityFilter.
+        order: Passed through to PerplexityFilter.
         reject_percentile: Passed through to PerplexityFilter.
     Return: A fitted PerplexityFilter.
     """
@@ -208,7 +222,7 @@ def build_calibrated_filter(
         else:
             break
 
-    filt = PerplexityFilter(backoff_weight=backoff_weight, reject_percentile=reject_percentile)
+    filt = PerplexityFilter(order=order, reject_percentile=reject_percentile)
     filt.fit(train_texts, calibration_texts)
     return filt
 
@@ -236,7 +250,7 @@ def main() -> None:
     repo_root = get_repo_root()
     print(f"[{args.lang.upper()}] Fitting perplexity filter on {sorted(TRUSTED_PROSE_SOURCES)}...")
     filt = build_calibrated_filter(args.lang, repo_root, reject_percentile=args.reject_percentile)
-    print(f"  trained on {len(filt.model.unigram_counts):,} vocab items | threshold (p{args.reject_percentile}) = {filt.threshold:.1f}")
+    print(f"  trained on {filt.model.vocab_size:,} vocab items | threshold (p{args.reject_percentile}) = {filt.threshold:.1f}")
 
     seen = 0
     rejected = 0
