@@ -26,7 +26,7 @@
     urlcolor=blue!70!black
 }
 
-\title{\textbf{Phase 1 Report: Monolingual Corpus Collection, Preprocessing Pipeline, and SentencePiece BPE Tokenizer Construction for Hindi and Nepali}}
+\title{\textbf{Phase 1 Report -- Hindi and Nepali}}
 \author{\textbf{Shreyas Deb} \\ Course: Language Models and Agents (CL3-410), Monsoon 2026 \\ Repository: \href{https://github.com/CL3-410/individual-project-shrey715}{https://github.com/CL3-410/individual-project-shrey715}}
 \date{\today}
 
@@ -523,36 +523,5 @@ Everything for Phase 1 is done, checked, and committed:
     \item \textbf{Tokenizer Quality:} the $|V|=16,384$ SentencePiece BPE models get fertility of $1.271$ for Hindi and $1.359$ for Nepali, with \textbf{0.0000\% UNK} and \textbf{0.0000\% byte-fallback}.
     \item \textbf{Artifact Availability:} the tokenizers, the KenLM filter binaries, the deduplicated splits, and the verified datasets are all committed in the standard directory layout.
 \end{enumerate}
-
-\begin{table}[htpb]
-\centering
-\caption{Full summary of everything delivered for Phase 1.}
-\label{tab:final_summary}
-\vspace{2mm}
-\resizebox{\textwidth}{!}{
-\begin{tabular}{lrr}
-\toprule
-\textbf{Metric / Artifact} & \textbf{Model H (Hindi)} & \textbf{Model L (Nepali)} \\
-\midrule
-Chosen Vocabulary Size ($|V|$) & 16,384 & 16,384 \\
-Total Kept Words (Train + Val + Test) & 436,499,132 & 493,605,125 \\
-Total Estimated Tokens & \textbf{585,214,274} & \textbf{680,029,261} \\
-500M Token Requirement & \textbf{PASS} ($> 500\text{M}$) & \textbf{PASS} ($> 500\text{M}$) \\
-Manual Provenance Share & \textbf{26.5\%} & \textbf{23.0\%} \\
-$\ge 20\%$ Manual Floor & \textbf{PASS} ($\ge 20\%$) & \textbf{PASS} ($\ge 20\%$) \\
-Mean Fertility (Tokens/Word) & 1.271 & 1.359 \\
-Characters per Token (CPT) & 4.01 & 4.73 \\
-Held-Out UNK Rate & \textbf{0.0000\%} (0 tokens) & \textbf{0.0000\%} (0 tokens) \\
-Held-Out Byte-Fallback Rate & \textbf{0.0000\%} (0 tokens) & \textbf{0.0000\%} (0 tokens) \\
-Subword Shannon Entropy & 10.67 bits & 11.67 bits \\
-Single-Token Retention Rate (STRR) & 3.5\% & 2.9\% \\
-Akshara Preservation Rate & 58.3\% & 74.5\% \\
-Devanagari Codepoint Coverage & 128 / 128 (100.0\%) & 128 / 128 (100.0\%) \\
-Stress Test Roundtrip Success & 100 / 100 (100.0\%) & 100 / 100 (100.0\%) \\
-Multi-threaded Encoding Throughput & 4.13M tok/s (40.3 MB/s) & 4.29M tok/s (55.9 MB/s) \\
-\bottomrule
-\end{tabular}
-}
-\end{table}
 
 \end{document}
