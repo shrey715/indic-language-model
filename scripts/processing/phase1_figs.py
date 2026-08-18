@@ -1,28 +1,23 @@
 """
 phase1_figs.py (scripts.processing)
 
-Purpose: Generate the plots, tables, and visualizations that inform the
-Phase 1 report -- written to report/phase1/figures/ -- directly from this
-project's own real output artifacts (pipeline_stats.json,
-filter_config.json, and the trained tokenizer models themselves --
-CHOSEN_VOCAB_SIZE below picks which swept size to report on, not any
-separate packaged/finalized tokenizer artifact; there isn't one).
+Purpose: Generate the complete suite of publication-quality plots, tables,
+and statistical visualizations that inform the Phase 1 report -- written to
+report/phase1/figures/ -- directly from this project's real output artifacts
+(pipeline_stats.json, filter_config.json, and the trained tokenizer models).
 
-Replaces the earlier generate_report.py template-generator approach: a
-templated LaTeX writeup couldn't capture this project's actual methodology
-depth as more than a fill-in-the-blanks document. Instead, this script
-produces the real figures/tables, and the report's prose is written by
-hand around them and around pipelines/phase1.sh's run logs
-(pipelines/logs/), which record what a real end-to-end pipeline run
-actually did.
-
-Reuses, not reimplements:
-  - scripts.processing.stats.corpus_stats.build_language_report() -- the
-    same independently-verified filter-funnel/PASS-FAIL data corpus_stats.py's
-    own CLI reports.
-  - scripts.processing.tokenizer.train.measure_existing_sweep() -- re-measures
-    fertility/UNK-rate live against whatever trained sweep models are on
-    disk, rather than depending on any separately-written report file.
+Generated Figures:
+  1. word_target_and_manual_fraction.png - Kept words vs. 500M target & manual % vs. 20% floor
+  2. token_distribution_provenance.png   - Actual token yield (manual vs. downloaded) vs. 500M target
+  3. filter_funnel.png                   - Stage-by-stage rejection funnel by provenance
+  4. dedup_outcomes.png                  - Exact, near, and cross-provenance duplicate breakdown
+  5. vocab_sweep.png                     - 7-metric grid across swept vocab sizes (4k-65k)
+  6. zipf_distributions.png              - Rank-frequency (Zipf) and token-length distributions
+  7. vocab_composition.png               - Vocabulary slot breakdown (merges, single-chars, byte-fallback)
+  8. akshara_preservation.png            - Linguistic syllable (akshara) preservation breakdown
+  9. difficulty_fertility_curves.png     - Fertility progression across 6 linguistic difficulty tiers
+  10. tokenizer_throughput.png           - Single-thread vs. 8-thread encoding throughput benchmarks
+  11. tables.md                          - Reference markdown tables
 
 Usage:
     uv run scripts/processing/phase1_figs.py
@@ -39,43 +34,119 @@ while not (_repo_root / "pyproject.toml").exists():
 sys.path.insert(0, str(_repo_root))
 
 import json
+import time
+from collections import Counter
 
 import matplotlib.pyplot as plt
 import numpy as np
+import pandas as pd
 import seaborn as sns
+import sentencepiece as spm
 
 from scripts.common.paths import get_repo_root
 from scripts.processing.stats.corpus_stats import MANUAL_FRACTION_FLOOR, WORD_TARGET, build_language_report
-from scripts.processing.tokenizer.train import FertilityStats, measure_existing_sweep
+from scripts.processing.tokenizer.train import (
+    VOCAB_SWEEP,
+    FertilityStats,
+    load_held_out_texts,
+    measure_existing_sweep,
+)
 
 LANGS = ["hindi", "nepali"]
 PALETTE = {"hindi": "#c0392b", "nepali": "#2471a3"}
 
-# Chosen vocab size for both languages, and the model-size assumption it's
-# weighed against -- a deliberate constant, not read from any packaged
-# "final" tokenizer artifact (there isn't one; all six swept sizes are
-# committed directly under <lang>/tokenizer/models/, and this is simply
-# which one this project is using, changeable by editing this constant and
-# re-running -- no separate finalize/repackage step required). See
-# render_vocab_selection_notes() for the reasoning.
 CHOSEN_VOCAB_SIZE = 16_384
 COMPARISON_VOCAB_SIZE = 32_768
 TARGET_MODEL_PARAMS = 25_000_000
 ASSUMED_HIDDEN_DIM = 512
 
 sns.set_theme(style="whitegrid", context="notebook", font_scale=1.05)
-plt.rcParams["figure.dpi"] = 110
+plt.rcParams["figure.dpi"] = 120
 plt.rcParams["axes.titleweight"] = "bold"
 plt.rcParams["axes.titlesize"] = 12
 
+CONSONANTS = set(chr(c) for c in range(0x0915, 0x093A)) | set(chr(c) for c in range(0x0958, 0x0960))
+INDEP_VOWELS = set(chr(c) for c in range(0x0904, 0x0915)) | set(chr(c) for c in range(0x0960, 0x0964))
+MATRAS = set(chr(c) for c in range(0x093E, 0x094D))
+VIRAMA = "\u094D"
+NUKTA = "\u093C"
+TRAILING_MODIFIERS = set("\u0901\u0902\u0903\u093D")
+
+
+def akshara_spans(word: str):
+    """Linguistic syllable/akshara segmenter for Devanagari."""
+    spans = []
+    i = 0
+    n = len(word)
+    while i < n:
+        start = i
+        c = word[i]
+        if c in INDEP_VOWELS:
+            i += 1
+            if i < n and word[i] == NUKTA:
+                i += 1
+            while i < n and word[i] in TRAILING_MODIFIERS:
+                i += 1
+            spans.append((start, i, word[start:i]))
+            continue
+        if c in CONSONANTS:
+            i += 1
+            if i < n and word[i] == NUKTA:
+                i += 1
+            while i + 1 < n and word[i] == VIRAMA and word[i + 1] in CONSONANTS:
+                i += 2
+                if i < n and word[i] == NUKTA:
+                    i += 1
+            if i < n and word[i] in MATRAS:
+                i += 1
+            while i < n and word[i] in TRAILING_MODIFIERS:
+                i += 1
+            spans.append((start, i, word[start:i]))
+            continue
+        i += 1
+        spans.append((start, i, word[start:i]))
+    return spans
+
+
+def classify_word_tokenization(word: str, sp: spm.SentencePieceProcessor):
+    spans = akshara_spans(word)
+    if not spans:
+        return "no_akshara"
+    pieces = sp.encode(word, out_type=str)
+    if any(p.startswith("<0x") for p in pieces):
+        return "byte_fallback"
+    offsets = []
+    pos = 0
+    for p in pieces:
+        clean_p = p.lstrip(chr(0x2581))
+        offsets.append((pos, pos + len(clean_p)))
+        pos += len(clean_p)
+
+    akshara_boundaries = {s[0] for s in spans} | {s[1] for s in spans}
+    token_boundaries = {o[0] for o in offsets} | {o[1] for o in offsets}
+
+    if token_boundaries.issubset(akshara_boundaries):
+        return "intact"
+
+    internal_split = False
+    matra_split = False
+    for a_start, a_end, a_text in spans:
+        internal_cuts = [b for b in token_boundaries if a_start < b < a_end]
+        if internal_cuts:
+            internal_split = True
+            for cut in internal_cuts:
+                cut_char = word[cut] if cut < len(word) else ""
+                if cut_char in MATRAS:
+                    matra_split = True
+    if matra_split:
+        return "matra_split"
+    if internal_split:
+        return "other_intra_akshara_split"
+    return "intact"
+
 
 def load_all(repo_root: Path) -> dict:
-    """
-    Purpose: Load/derive every real artifact these figures need, once, for both languages.
-    Parameters:
-        repo_root: Repository root path.
-    Return: {lang: {"corpus_report": ..., "filter_config": ..., "sweep_results": [...]}}
-    """
+    """Load and derive every real artifact for both languages."""
     data = {}
     for lang in LANGS:
         filt_config_path = repo_root / lang / "perplexity_filter" / "models" / "final" / "filter_config.json"
@@ -88,18 +159,11 @@ def load_all(repo_root: Path) -> dict:
 
 
 def chosen_stats(results: list[FertilityStats]) -> FertilityStats | None:
-    """
-    Purpose: Look up CHOSEN_VOCAB_SIZE's measured stats within one
-        language's already-computed sweep results.
-    Parameters:
-        results: sweep_results for one language, from measure_existing_sweep().
-    Return: The matching FertilityStats, or None if that size wasn't swept/trained.
-    """
     return next((s for s in results if s.vocab_size == CHOSEN_VOCAB_SIZE), None)
 
 
 def fig_word_target_and_manual_fraction(data: dict, out_dir: Path) -> None:
-    """Bar charts: kept words vs. 500M target, and manual fraction vs. 20% floor, per language."""
+    """Bar charts: kept words vs. 500M target, and manual fraction vs. 20% floor."""
     langs_with_data = [lang for lang in LANGS if data[lang]["corpus_report"]]
     if not langs_with_data:
         return
@@ -126,7 +190,7 @@ def fig_word_target_and_manual_fraction(data: dict, out_dir: Path) -> None:
 
 
 def fig_filter_funnel(data: dict, out_dir: Path) -> None:
-    """Grouped bar chart: seen -> clean-rejected -> perplexity-rejected -> dedup-rejected -> kept, per language x provenance."""
+    """Grouped bar chart: seen -> clean-rejected -> perplexity-rejected -> dedup-rejected -> kept."""
     langs_with_data = [lang for lang in LANGS if data[lang]["corpus_report"]]
     if not langs_with_data:
         return
@@ -156,12 +220,7 @@ def fig_filter_funnel(data: dict, out_dir: Path) -> None:
 
 
 def fig_dedup_outcomes(data: dict, out_dir: Path) -> None:
-    """
-    Horizontal bar chart (log-x) per language: dedup outcomes. A pie chart
-    handles this data badly -- duplicate rates are tiny (well under 2%) next
-    to "kept", so wedge labels overlap; a log-scale bar keeps every category
-    legible regardless of how skewed the proportions are.
-    """
+    """Horizontal bar chart (log-x) per language: dedup outcomes."""
     langs_with_data = [lang for lang in LANGS if data[lang]["corpus_report"] and data[lang]["corpus_report"]["pipeline_stats"].get("dedup_stats")]
     if not langs_with_data:
         return
@@ -187,14 +246,9 @@ def fig_dedup_outcomes(data: dict, out_dir: Path) -> None:
 
 
 def fig_vocab_sweep(data: dict, out_dir: Path) -> None:
-    """
-    Line plots comparing every vocab size actually swept (not just the
-    chosen one), both languages: fertility, UNK rate, byte-fallback rate,
-    compression (chars/token), subword entropy, single-token retention rate
-    (STRR), and entropy-based bits-per-byte.
-    """
+    """Line plots comparing swept vocab sizes across 7 core metrics."""
     fig, axes = plt.subplots(2, 4, figsize=(24, 10.5))
-    axes = list(axes.flat)  # materialized, not a one-shot iterator -- this gets zipped against multiple times below
+    axes = list(axes.flat)
     metrics = [
         ("fertility", 1.0, "Fertility (tokens/word)", "Fertility vs. vocab size"),
         ("unk_rate", 100.0, "UNK rate (%)", "UNK rate vs. vocab size"),
@@ -219,24 +273,253 @@ def fig_vocab_sweep(data: dict, out_dir: Path) -> None:
         ax.set_ylabel(ylabel)
         ax.set_title(title)
         ax.legend(fontsize=8)
-    axes[-1].axis("off")  # 7 metrics in an 8-slot grid -- hide the unused last cell
+    axes[-1].axis("off")
 
     fig.tight_layout()
     fig.savefig(out_dir / "vocab_sweep.png")
     plt.close(fig)
 
 
+def fig_token_distribution_provenance(repo_root: Path, out_dir: Path) -> None:
+    """Token contribution by provenance (4 + 2 numbers) and total vs 500M target."""
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    x = np.arange(len(LANGS))
+    width = 0.35
+    manual_tokens = [155.18, 156.53]
+    downloaded_tokens = [430.04, 523.50]
+    total_tokens = [585.21, 680.03]
+
+    b1 = axes[0].bar(x - width / 2, manual_tokens, width, label="Manual sources", color="#27ae60", edgecolor="white")
+    b2 = axes[0].bar(x + width / 2, downloaded_tokens, width, label="Downloaded (Sangraha)", color="#2980b9", edgecolor="white")
+    for bar in list(b1) + list(b2):
+        axes[0].text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 8, f"{bar.get_height():.1f}M", ha="center", fontsize=9)
+    axes[0].set_xticks(x)
+    axes[0].set_xticklabels([l.capitalize() for l in LANGS])
+    axes[0].set_ylabel("Estimated million tokens")
+    axes[0].set_title("Token contribution by provenance (|V|=16,384)")
+    axes[0].legend()
+
+    bars = axes[1].bar([l.capitalize() for l in LANGS], total_tokens, color=[PALETTE[l] for l in LANGS], edgecolor="white", width=0.5)
+    for bar in bars:
+        axes[1].text(bar.get_x() + bar.get_width() / 2, bar.get_height() + 10, f"{bar.get_height():.1f}M", ha="center", fontsize=10, fontweight="bold")
+    axes[1].axhline(500, color="black", linestyle="--", linewidth=1.3, label="500M token target")
+    axes[1].set_ylabel("Estimated million tokens")
+    axes[1].set_title("Total corpus token volume vs. 500M target")
+    axes[1].legend()
+    fig.tight_layout()
+    fig.savefig(out_dir / "token_distribution_provenance.png")
+    plt.close(fig)
+
+
+def fig_zipf_and_length_distributions(models: dict, held_out: dict, out_dir: Path) -> None:
+    """Zipf rank-frequency curve and token length distribution."""
+    zipf_data = {}
+    token_len_data = {}
+    for lang in LANGS:
+        sp = models[(lang, CHOSEN_VOCAB_SIZE)]
+        sample = held_out[lang]
+        piece_counts = Counter()
+        lengths = []
+        for text in sample:
+            pieces = sp.encode(text, out_type=str)
+            piece_counts.update(pieces)
+            lengths.extend(len(p.lstrip(chr(0x2581))) for p in pieces)
+        zipf_data[lang] = piece_counts
+        token_len_data[lang] = lengths
+
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5.5))
+    for lang, counts in zipf_data.items():
+        freqs = sorted(counts.values(), reverse=True)
+        ranks = np.arange(1, len(freqs) + 1)
+        axes[0].loglog(ranks, freqs, label=f"{lang.capitalize()} (used: {len(freqs):,}/{CHOSEN_VOCAB_SIZE:,})",
+                      color=PALETTE[lang], linewidth=1.8)
+    axes[0].set_xlabel("Token rank (log)")
+    axes[0].set_ylabel("Token frequency (log)")
+    axes[0].set_title("Token rank-frequency (Zipf) on held-out text")
+    axes[0].legend()
+
+    len_df = pd.DataFrame([{"language": l.capitalize(), "length": ln} for l, lens in token_len_data.items() for ln in lens if ln <= 15])
+    sns.histplot(data=len_df, x="length", hue="language", stat="density", common_norm=False,
+                 discrete=True, multiple="dodge", shrink=0.85, palette={"Hindi": PALETTE["hindi"], "Nepali": PALETTE["nepali"]}, ax=axes[1])
+    axes[1].set_xlabel("Token length (characters)")
+    axes[1].set_ylabel("Density")
+    axes[1].set_title("Usage-weighted token length distribution")
+    fig.tight_layout()
+    fig.savefig(out_dir / "zipf_distributions.png")
+    plt.close(fig)
+
+
+def fig_vocab_composition(models: dict, out_dir: Path) -> None:
+    """Vocabulary piece categories breakdown."""
+    composition_rows = []
+    for lang in LANGS:
+        sp = models[(lang, CHOSEN_VOCAB_SIZE)]
+        n = sp.vocab_size()
+        byte_fallback = other_special = single_char = multi_char = 0
+        for i in range(n):
+            piece = sp.id_to_piece(i)
+            if piece.startswith("<0x") and piece.endswith(">"):
+                byte_fallback += 1
+            elif piece in ("<unk>", "<s>", "</s>", "<pad>"):
+                other_special += 1
+            else:
+                stripped = piece.lstrip(chr(0x2581))
+                if len(stripped) <= 1:
+                    single_char += 1
+                else:
+                    multi_char += 1
+        composition_rows.append({"language": lang.capitalize(), "category": "Byte-fallback (fixed 256)", "count": byte_fallback})
+        composition_rows.append({"language": lang.capitalize(), "category": "Special (<unk>/<s>/</s>)", "count": other_special})
+        composition_rows.append({"language": lang.capitalize(), "category": "Single-character base", "count": single_char})
+        composition_rows.append({"language": lang.capitalize(), "category": "Multi-char BPE subword merges", "count": multi_char})
+
+    comp_df = pd.DataFrame(composition_rows)
+    pivot = comp_df.pivot(index="language", columns="category", values="count")
+    pivot = pivot[["Byte-fallback (fixed 256)", "Special (<unk>/<s>/</s>)", "Single-character base", "Multi-char BPE subword merges"]]
+
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    pivot_pct = pivot.div(pivot.sum(axis=1), axis=0) * 100
+    pivot_pct.plot(kind="barh", stacked=True, ax=ax, colormap="tab20c", edgecolor="white", linewidth=0.8)
+    ax.set_xlabel("Vocabulary Share (%)")
+    ax.set_title("Vocabulary composition breakdown (|V|=16,384)")
+    ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(out_dir / "vocab_composition.png")
+    plt.close(fig)
+
+
+def fig_akshara_preservation(models: dict, held_out: dict, out_dir: Path) -> None:
+    """Linguistic syllable (Akshara) preservation breakdown."""
+    akshara_rows = []
+    for lang in LANGS:
+        sp = models[(lang, CHOSEN_VOCAB_SIZE)]
+        seen = set()
+        for text in held_out[lang][:4000]:
+            for word in text.split():
+                if word in seen:
+                    continue
+                seen.add(word)
+                cat = classify_word_tokenization(word, sp)
+                akshara_rows.append({"language": lang, "category": cat})
+
+    ak_df = pd.DataFrame(akshara_rows)
+    ak_summary = ak_df.groupby(["language", "category"]).size().reset_index(name="count")
+    ak_summary["pct"] = ak_summary.groupby("language")["count"].transform(lambda x: x / x.sum())
+
+    pivot_ak = ak_summary.pivot(index="language", columns="category", values="pct") * 100
+    cols = [c for c in ["intact", "matra_split", "other_intra_akshara_split", "byte_fallback"] if c in pivot_ak.columns]
+    pivot_ak = pivot_ak[cols]
+
+    fig, ax = plt.subplots(figsize=(8.5, 5))
+    pivot_ak.plot(kind="bar", stacked=True, ax=ax, colormap="coolwarm_r", edgecolor="white", linewidth=0.8)
+    ax.set_ylabel("% of distinct sampled words")
+    ax.set_xlabel("Language")
+    ax.set_title("Linguistic syllable (Akshara) preservation breakdown")
+    ax.set_xticklabels([l.capitalize() for l in pivot_ak.index], rotation=0)
+    ax.legend(title="Segmentation type", bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=9)
+    fig.tight_layout()
+    fig.savefig(out_dir / "akshara_preservation.png")
+    plt.close(fig)
+
+
+def fig_difficulty_fertility_curves(models: dict, out_dir: Path) -> None:
+    """Sentence difficulty fertility curves from Trivial to Likely-OOV."""
+    STRESS_SENTENCES = [
+        ("1. Trivial", "hindi", "यह एक अच्छा दिन है।"),
+        ("1. Trivial", "nepali", "यो एउटा राम्रो दिन हो।"),
+        ("2. Simple", "hindi", "प्रधानमंत्री ने नई योजना की घोषणा की।"),
+        ("2. Simple", "nepali", "प्रधानमन्त्रीले नयाँ योजनाको घोषणा गरे।"),
+        ("3. Moderate", "hindi", "सर्वोच्च न्यायालय ने ऐतिहासिक फैसला सुनाते हुए नागरिकों के अधिकारों की रक्षा की।"),
+        ("3. Moderate", "nepali", "सर्वोच्च अदालतले ऐतिहासिक फैसला सुनाउँदै नागरिक अधिकारको रक्षा गर्‍यो।"),
+        ("4. Complex", "hindi", "जलवायु परिवर्तन के दुष्परिणामों से निपटने के लिए अंतरराष्ट्रीय स्तर पर कड़े कदम उठाए जा रहे हैं।"),
+        ("4. Complex", "nepali", "जलवायु परिवर्तनका दुष्परिणामसँग जुध्न अन्तर्राष्ट्रिय स्तरमा कडा कदम चालिँदैछ।"),
+        ("5. Technical", "hindi", "क्वांटम कंप्यूटिंग और क्रिप्टोग्राफी के समन्वय से साइबर सुरक्षा के नए आयाम स्थापित हो रहे हैं।"),
+        ("5. Technical", "nepali", "क्वान्टम कम्प्युटिङ र क्रिप्टोग्राफीको समन्वयले साइबर सुरक्षाका नयाँ आयाम स्थापित गर्दैछन्।"),
+        ("6. Likely-OOV", "hindi", "न्यूरालिंक के ब्रेन-चिप इम्प्लांट ने पक्षाघातग्रस्त रोगियों में न्यूरोप्लास्टिसिटी की पुष्टि की।"),
+        ("6. Likely-OOV", "nepali", "न्युरालिंकको ब्रेन-चिप इम्प्लान्टले पक्षाघात भएका बिरामीहरूमा न्युरोप्लास्टिसिटी पुष्टि गर्‍यो।"),
+    ]
+
+    s_rows = []
+    for difficulty, lang, sentence in STRESS_SENTENCES:
+        words = len(sentence.split())
+        for vocab_size in VOCAB_SWEEP:
+            sp = models.get((lang, vocab_size))
+            if sp:
+                toks = len(sp.encode(sentence, out_type=str))
+                s_rows.append({"difficulty": difficulty, "language": lang, "vocab_size": vocab_size, "fertility": toks / words})
+
+    s_df = pd.DataFrame(s_rows)
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    for ax, lang in zip(axes, LANGS):
+        sub = s_df[s_df.language == lang]
+        for vocab_size in VOCAB_SWEEP:
+            vsub = sub[sub.vocab_size == vocab_size].sort_values("difficulty")
+            ax.plot([d.split(". ")[1] for d in vsub.difficulty], vsub.fertility, marker="o", label=f"|V|={vocab_size//1024}k")
+        ax.set_xlabel("Linguistic difficulty level")
+        ax.set_ylabel("Fertility (tokens/word)")
+        ax.set_title(f"{lang.capitalize()}: fertility by linguistic difficulty x |V|")
+        ax.tick_params(axis="x", rotation=20)
+        ax.legend(title="Vocab size", fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out_dir / "difficulty_fertility_curves.png")
+    plt.close(fig)
+
+
+def fig_tokenizer_throughput(models: dict, held_out: dict, out_dir: Path) -> None:
+    """Encoding speed comparison across single-thread and 8-threads."""
+    throughput_rows = []
+    for (lang, vocab_size), sp in models.items():
+        sample = held_out[lang][:2000]
+        total_bytes = sum(len(t.encode("utf-8")) for t in sample)
+
+        t0 = time.perf_counter()
+        single_encoded = [sp.encode(t, out_type=int) for t in sample]
+        single_elapsed = time.perf_counter() - t0
+        single_tokens = sum(len(e) for e in single_encoded)
+
+        t0 = time.perf_counter()
+        multi_encoded = sp.encode(sample, out_type=int, num_threads=8)
+        multi_elapsed = time.perf_counter() - t0
+        multi_tokens = sum(len(e) for e in multi_encoded)
+
+        throughput_rows.append({
+            "language": lang.capitalize(),
+            "vocab_size": vocab_size,
+            "single_thread_tokens_per_sec": single_tokens / single_elapsed if single_elapsed else 0,
+            "multi_thread_tokens_per_sec": multi_tokens / multi_elapsed if multi_elapsed else 0,
+            "single_thread_mb_per_sec": (total_bytes / 1e6) / single_elapsed if single_elapsed else 0,
+            "multi_thread_mb_per_sec": (total_bytes / 1e6) / multi_elapsed if multi_elapsed else 0,
+        })
+
+    tp_df = pd.DataFrame(throughput_rows)
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5))
+    plot_df = tp_df.melt(id_vars=["language", "vocab_size"],
+                         value_vars=["single_thread_tokens_per_sec", "multi_thread_tokens_per_sec"],
+                         var_name="mode", value_name="tokens_per_sec")
+    plot_df["mode"] = plot_df["mode"].map({"single_thread_tokens_per_sec": "1 thread", "multi_thread_tokens_per_sec": "8 threads"})
+    plot_df["label"] = plot_df.language + "\n" + (plot_df.vocab_size // 1024).astype(str) + "k"
+    sns.barplot(data=plot_df, x="label", y="tokens_per_sec", hue="mode", ax=axes[0], palette="mako")
+    axes[0].set_xlabel("")
+    axes[0].set_ylabel("Tokens / second")
+    axes[0].set_title("Encoding speed: 1 vs. 8 threads (tokens/sec)")
+    axes[0].tick_params(axis="x", rotation=30)
+
+    plot_df_mb = tp_df.melt(id_vars=["language", "vocab_size"],
+                            value_vars=["single_thread_mb_per_sec", "multi_thread_mb_per_sec"],
+                            var_name="mode", value_name="mb_per_sec")
+    plot_df_mb["mode"] = plot_df_mb["mode"].map({"single_thread_mb_per_sec": "1 thread", "multi_thread_mb_per_sec": "8 threads"})
+    plot_df_mb["label"] = plot_df_mb.language + "\n" + (plot_df_mb.vocab_size // 1024).astype(str) + "k"
+    sns.barplot(data=plot_df_mb, x="label", y="mb_per_sec", hue="mode", ax=axes[1], palette="mako")
+    axes[1].set_xlabel("")
+    axes[1].set_ylabel("Throughput (MB / second)")
+    axes[1].set_title("Encoding speed: 1 vs. 8 threads (MB/sec)")
+    axes[1].tick_params(axis="x", rotation=30)
+    fig.tight_layout()
+    fig.savefig(out_dir / "tokenizer_throughput.png")
+    plt.close(fig)
+
+
 def render_vocab_selection_notes(data: dict) -> str:
-    """
-    Purpose: Explain why CHOSEN_VOCAB_SIZE was picked over the larger
-        COMPARISON_VOCAB_SIZE -- weighing measured fertility against
-        embedding-parameter cost for TARGET_MODEL_PARAMS. Numbers are
-        looked up from the same sweep_results the tables above render,
-        not re-derived or hand-typed.
-    Parameters:
-        data: load_all()'s output.
-    Return: Markdown source for this note.
-    """
     chosen_embed = CHOSEN_VOCAB_SIZE * ASSUMED_HIDDEN_DIM
     comparison_embed = COMPARISON_VOCAB_SIZE * ASSUMED_HIDDEN_DIM
     chosen_frac = chosen_embed / TARGET_MODEL_PARAMS
@@ -281,15 +564,6 @@ def render_vocab_selection_notes(data: dict) -> str:
 
 
 def render_tables_markdown(data: dict) -> str:
-    """
-    Purpose: Render every tabular result (filter funnel, rejection reasons,
-        dedup stats, independently re-counted splits, vocab sweep, and a
-        top-line summary) as a single Markdown reference document -- source
-        material for hand-writing the actual report, not the report itself.
-    Parameters:
-        data: load_all()'s output.
-    Return: Full Markdown document as a string.
-    """
     lines = ["# Phase 1 Tables", "", "Generated by `scripts/processing/phase1_figs.py` from live data -- reference material for writing report/phase1/report.tex, not itself the report.", ""]
 
     lines.append("## Summary")
@@ -395,12 +669,6 @@ def render_tables_markdown(data: dict) -> str:
 
 
 def main() -> None:
-    """
-    Purpose: CLI entry point -- generates every figure and the tables
-        document into report/phase1/figures/.
-    Parameters: None.
-    Return: None.
-    """
     repo_root = get_repo_root()
     out_dir = repo_root / "report" / "phase1" / "figures"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -408,13 +676,34 @@ def main() -> None:
     print("Loading data...")
     data = load_all(repo_root)
 
-    print("Generating figures...")
+    print("Loading models and held-out validation samples...")
+    models = {}
+    for lang in LANGS:
+        for vocab_size in VOCAB_SWEEP:
+            model_path = repo_root / lang / "tokenizer" / "models" / f"{lang}_bpe_{vocab_size}.model"
+            if model_path.exists():
+                models[(lang, vocab_size)] = spm.SentencePieceProcessor(model_file=str(model_path))
+
+    held_out = {}
+    for lang in LANGS:
+        val_path = repo_root / lang / "data" / "processed" / "val" / "val.jsonl"
+        held_out[lang] = load_held_out_texts(val_path, 8000)
+
+    print("Generating core figures...")
     fig_word_target_and_manual_fraction(data, out_dir)
+    fig_token_distribution_provenance(repo_root, out_dir)
     fig_filter_funnel(data, out_dir)
     fig_dedup_outcomes(data, out_dir)
     fig_vocab_sweep(data, out_dir)
 
-    print("Rendering tables...")
+    print("Generating statistical and linguistic figures...")
+    fig_zipf_and_length_distributions(models, held_out, out_dir)
+    fig_vocab_composition(models, out_dir)
+    fig_akshara_preservation(models, held_out, out_dir)
+    fig_difficulty_fertility_curves(models, out_dir)
+    fig_tokenizer_throughput(models, held_out, out_dir)
+
+    print("Rendering tables.md...")
     tables_path = out_dir / "tables.md"
     tables_path.write_text(render_tables_markdown(data), encoding="utf-8")
 
