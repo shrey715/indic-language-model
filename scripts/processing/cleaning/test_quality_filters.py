@@ -2,17 +2,12 @@
 test_quality_filters.py (scripts.processing.cleaning)
 
 Purpose: Regression checks for quality_filters.clean_record against artifact
-classes confirmed present in the real raw data by direct inspection (not
-assumed): literal escape sequences (backslash + letter, found in 32,819 of
-~1.33M lines of the raw Sangraha Nepali download), raw control characters,
-HTML numeric entities, Latin-script mixing (found in ~10% of a 200k-line
-Nepali sample), and table/list-shaped OCR output (a real government
-candidate-list PDF once read by EasyOCR one table cell per line, before the
-government-PDF collection pipeline was removed -- kept here as a synthetic
-regression case since is_list_like still needs to catch this shape,
-regardless of whether this project currently collects PDFs). See
-report/phase1/report.tex, Cleaning section, for the full data-sampling
-counts behind the other cases.
+classes present in the real raw data: literal escape sequences (backslash
++ letter), raw control characters, HTML numeric entities, Latin-script
+mixing, and table/list-shaped OCR output (kept as a synthetic regression
+case since is_list_like still needs to catch this shape, regardless of
+whether this project currently collects PDFs). See report/phase1/report.tex,
+Cleaning section, for the data-sampling counts behind these cases.
 
 These exist mainly to pin the *ordering* invariant that makes entity
 decoding work: html.unescape() must run before the Devanagari allow-list

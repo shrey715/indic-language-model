@@ -59,10 +59,9 @@ def test_extract_corpus_file_respects_max_docs(tmp_path):
 
 TINY_VOCAB_SIZE = 600  # train.py's byte_fallback=True (256 pieces) + meta pieces + the full
 # Devanagari base-alphabet seed (128 chars, see train.py's base-alphabet-seeding note) + this
-# fixture's own distinct characters already needs >= 398 -- must also stay under the max vocab
-# size SentencePiece can actually produce from this tiny corpus (confirmed empirically: 814:
-# too-small fixture text plus split_digits=True leaves limited room for BPE merges beyond the
-# required/seeded chars). 600 sits with comfortable margin on both sides.
+# fixture's own distinct characters already needs >= 398, and must also stay under the max
+# vocab size SentencePiece can actually produce from this tiny corpus. 600 sits with
+# comfortable margin on both sides.
 
 
 @pytest.fixture

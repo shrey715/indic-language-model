@@ -35,7 +35,7 @@
 \maketitle
 
 \begin{abstract}
-This report covers everything I did for Phase 1: collecting the data, cleaning it through several stages, filtering it for fluency with KenLM, removing duplicates with MinHash, splitting it into train, validation, and test sets, and training a SentencePiece BPE tokenizer from scratch. I built two completely separate pipelines for this, one for Hindi (\textbf{Model~H}, the higher-resource language) and one for Nepali (\textbf{Model~L}, the lower-resource language), and made sure nothing is shared between them: not the data, not the vocabulary, not any weights. After all the cleaning and fluency filtering, the final corpora come out to \textbf{585.2M tokens} for Hindi and \textbf{680.0M tokens} for Nepali, which comfortably clears the 500M token requirement. Manually collected sources make up \textbf{26.5\%} of Hindi's tokens and \textbf{23.0\%} of Nepali's, so both languages pass the $\ge 20\%$ manual floor too. I then ran a vocabulary sweep across five sizes ($4\text{k}$ to $65\text{k}$) and looked at fertility, character compression, subword entropy, single-token retention, how well Devanagari syllables stay intact, and how much of the parameter budget each size would eat up in a $25\text{M}$-parameter model. Based on that, I settled on a vocabulary size of $|V|=16{,}384$ for both languages, which gives a held-out UNK rate and byte-fallback rate of exactly \textbf{0.0000\%}.
+This report covers everything I did for Phase 1: collecting the data, cleaning it through several stages, filtering it for fluency with KenLM, removing duplicates with MinHash, splitting it into train, validation, and test sets, and training a SentencePiece BPE tokenizer from scratch. I built two completely separate pipelines for this, one for Hindi (\textbf{Model~H}, the higher-resource language) and one for Nepali (\textbf{Model~L}, the lower-resource language), and made sure nothing is shared between them: not the data, not the vocabulary, not any weights. After all the cleaning and fluency filtering, the final corpora come out to \textbf{635.6M tokens} for Hindi and \textbf{765.6M tokens} for Nepali, which comfortably clears the 500M token requirement. Manually collected sources make up \textbf{26.2\%} of Hindi's tokens and \textbf{23.1\%} of Nepali's, so both languages pass the $\ge 20\%$ manual floor too. I then ran a vocabulary sweep across five sizes ($4\text{k}$ to $65\text{k}$) and looked at fertility, character compression, subword entropy, single-token retention, how well Devanagari syllables stay intact, and how much of the parameter budget each size would eat up in a $25\text{M}$-parameter model. Course staff later clarified that this $25\text{M}$ budget includes the embedding table itself, and specifically asked for a vocabulary in the $5\text{k}$--$10\text{k}$ range so the embeddings do not end up eating a third of the whole model. Based on that, I settled on a vocabulary size of $|V|=8{,}192$ for both languages, which still gives a held-out UNK rate and byte-fallback rate of exactly \textbf{0.0000\%}.
 \end{abstract}
 
 \section{Overview and Language Selection Rationale}
@@ -57,8 +57,8 @@ The goal of this phase is to build the data and tokenizer foundation for two com
 \toprule
 \textbf{Language} & \textbf{Kept Words} & \textbf{Est. Tokens} & \textbf{Token Target} & \textbf{Manual \%} & \textbf{Manual Floor} & \textbf{Chosen $|V|$} \\
 \midrule
-Hindi (Model H)  & 436,499,132 & \textbf{585,214,274} & PASS ($\ge 500\text{M}$) & \textbf{26.5\%} & PASS ($\ge 20\%$) & 16,384 \\
-Nepali (Model L) & 493,605,125 & \textbf{680,029,261} & PASS ($\ge 500\text{M}$) & \textbf{23.0\%} & PASS ($\ge 20\%$) & 16,384 \\
+Hindi (Model H)  & 436,499,132 & \textbf{635,561,945} & PASS ($\ge 500\text{M}$) & \textbf{26.2\%} & PASS ($\ge 20\%$) & 8,192 \\
+Nepali (Model L) & 493,605,125 & \textbf{765,568,317} & PASS ($\ge 500\text{M}$) & \textbf{23.1\%} & PASS ($\ge 20\%$) & 8,192 \\
 \bottomrule
 \end{tabular}
 }
@@ -69,7 +69,7 @@ Nepali (Model L) & 493,605,125 & \textbf{680,029,261} & PASS ($\ge 500\text{M}$)
 \includegraphics[width=0.48\textwidth]{word_target_and_manual_fraction.png}
 \hfill
 \includegraphics[width=0.48\textwidth]{token_distribution_provenance.png}
-\caption{Left: how many words survived cleaning, and what share came from manual sources. Right: the final estimated token counts by source, showing both languages clear the 500M target at $|V|=16{,}384$.}
+\caption{Left: how many words survived cleaning, and what share came from manual sources. Right: the final estimated token counts by source, showing both languages clear the 500M target at $|V|=8{,}192$.}
 \label{fig:corpus_status}
 \end{figure}
 
@@ -257,11 +257,11 @@ Duplicate documents throw off the word distribution a model learns from, and can
 \toprule
 \textbf{Split} & \textbf{Hindi Docs} & \textbf{Hindi Words} & \textbf{Hindi Est. Tokens} & \textbf{Nepali Docs} & \textbf{Nepali Words} & \textbf{Nepali Est. Tokens} \\
 \midrule
-Train (96\%) & 1,025,937 & 419,235,308 & 561,993,486 & 1,562,103 & 473,923,128 & 652,913,768 \\
-Val (2\%)   &    21,093 &   8,698,939 &  11,753,140 &    32,601 &   9,727,328 &  13,401,247 \\
-Test (2\%)  &    21,319 &   8,564,885 &  11,467,648 &    32,533 &   9,954,669 &  13,714,245 \\
+Train (96\%) & 1,025,937 & 419,235,308 & 610,347,273 & 1,562,103 & 473,923,128 & 735,042,360 \\
+Val (2\%)   &    21,093 &   8,698,939 &  12,759,614 &    32,601 &   9,727,328 &  15,086,510 \\
+Test (2\%)  &    21,319 &   8,564,885 &  12,455,058 &    32,533 &   9,954,669 &  15,439,447 \\
 \midrule
-\textbf{Total} & \textbf{1,068,349} & \textbf{436,499,132} & \textbf{585,214,274} & \textbf{1,627,237} & \textbf{493,605,125} & \textbf{680,029,261} \\
+\textbf{Total} & \textbf{1,068,349} & \textbf{436,499,132} & \textbf{635,561,945} & \textbf{1,627,237} & \textbf{493,605,125} & \textbf{765,568,317} \\
 \bottomrule
 \end{tabular}
 }
@@ -303,15 +303,15 @@ Byte-Pair Encoding (BPE) builds a subword vocabulary by starting from individual
 \midrule
 \multicolumn{8}{l}{\textit{Hindi (Model H)}} \\
 4,096   & 1.577 & 0.0000\% & 0.0000\% & 3.23 & 9.98 bits  & 0.7\% & 1.198 \\
-8,192   & 1.390 & 0.0000\% & 0.0000\% & 3.66 & 10.41 bits & 1.7\% & 1.101 \\
-\textbf{16,384}  & \textbf{1.271} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.01} & \textbf{10.67 bits} & \textbf{3.5\%} & \textbf{1.032} \\
+\textbf{8,192}   & \textbf{1.390} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{3.66} & \textbf{10.41 bits} & \textbf{1.7\%} & \textbf{1.101} \\
+16,384  & 1.271 & 0.0000\% & 0.0000\% & 4.01 & 10.67 bits & 3.5\% & 1.032 \\
 32,768  & 1.202 & 0.0000\% & 0.0000\% & 4.24 & 10.80 bits & 7.2\% & 0.988 \\
 65,536  & 1.165 & 0.0000\% & 0.0000\% & 4.37 & 10.85 bits & 14.0\% & 0.962 \\
 \midrule
 \multicolumn{8}{l}{\textit{Nepali (Model L)}} \\
 4,096   & 1.792 & 0.0000\% & 0.0000\% & 3.59 & 10.44 bits & 0.6\% & 1.087 \\
-8,192   & 1.530 & 0.0000\% & 0.0000\% & 4.20 & 11.13 bits & 1.3\% & 0.990 \\
-\textbf{16,384}  & \textbf{1.359} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.73} & \textbf{11.67 bits} & \textbf{2.9\%} & \textbf{0.922} \\
+\textbf{8,192}   & \textbf{1.530} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.20} & \textbf{11.13 bits} & \textbf{1.3\%} & \textbf{0.990} \\
+16,384  & 1.359 & 0.0000\% & 0.0000\% & 4.73 & 11.67 bits & 2.9\% & 0.922 \\
 32,768  & 1.248 & 0.0000\% & 0.0000\% & 5.15 & 12.05 bits & 6.1\% & 0.874 \\
 65,536  & 1.180 & 0.0000\% & 0.0000\% & 5.45 & 12.28 bits & 12.7\% & 0.843 \\
 \bottomrule
@@ -323,7 +323,7 @@ Byte-Pair Encoding (BPE) builds a subword vocabulary by starting from individual
 To actually judge how good each tokenizer is, I track seven different metrics:
 
 \begin{enumerate}[label=\textbf{\arabic*.}]
-    \item \textbf{Fertility (Tokens per Word):} total tokens divided by total words. This tells you how much a word gets chopped up on average. Lower fertility means each token carries more meaning, and it directly translates into a bigger effective context window: at $|V|=16\text{k}$, with fertility $1.271$, a 512-token context fits about $403$ Hindi words, versus only about $325$ words at $|V|=4\text{k}$, where fertility is $1.577$.
+    \item \textbf{Fertility (Tokens per Word):} total tokens divided by total words. This tells you how much a word gets chopped up on average. Lower fertility means each token carries more meaning, and it directly translates into a bigger effective context window: at $|V|=8\text{k}$, with fertility $1.390$, a 512-token context fits about $368$ Hindi words, versus only about $325$ words at $|V|=4\text{k}$, where fertility is $1.577$.
     \item \textbf{UNK Rate:} the fraction of tokens that end up as the out-of-vocabulary \texttt{<unk>} token. Any nonzero value here means information is being lost. Every one of my tokenizers gets exactly \textbf{0.0000\%} on this.
     \item \textbf{Byte-Fallback Rate:} how often a character has to fall back to raw UTF-8 bytes (\texttt{<0x..>}) instead of getting a real piece. Byte fallback is there as a safety net so nothing is ever truly unencodable, but a high rate slows down inference. With the seeding strategy above, this also comes out to \textbf{0.0000\%} on held-out Devanagari text.
     \item \textbf{Characters per Token (CPT):} total characters divided by total tokens. A higher number means the tokenizer is packing more text into each token.
@@ -333,12 +333,52 @@ To actually judge how good each tokenizer is, I track seven different metrics:
 \end{enumerate}
 
 \subsection{Vocabulary Size Selection Justification}
-For a $25\text{M}$-parameter Transformer with tied input and output embeddings ($d_{\text{model}} = 512$):
+I originally picked $|V|=16,384$ using exactly this same tradeoff, but course staff later clarified that the $25\text{M}$-parameter budget includes the embedding table itself, not just the transformer backbone, and specifically recommended a vocabulary somewhere in the $5\text{k}$--$10\text{k}$ range so the embeddings do not swallow a huge share of a model this small.
+
+Two notes on method before the numbers. First, this is a parameter-allocation problem, not a compute-optimal one: the usual scaling law people reach for here, $C \approx 6ND$ (Kaplan et al., 2020), defines $N$ as \emph{non-embedding} parameters specifically because an embedding table is a lookup, not a matmul, so it is nearly free in FLOPs. That is not the constraint here, the $25\text{M}$ budget is a raw parameter count that includes embeddings, so the real question is how many of those $25\text{M}$ slots go to lookup capacity versus backbone capacity, not how to balance compute. Second, of the metrics measured, \textbf{bits per byte (BPB)} is the one safe to compare directly across different vocabulary sizes, since it normalizes entropy to bytes of original text rather than to (vocab-size-dependent) tokens; raw fertility and per-token entropy both mechanically improve with $|V|$ just because each token packs in more text, so they cannot be used to compare quality head-to-head the way BPB can.
+
+With $d_{\text{model}}=512$ and tied input/output embeddings, here is every swept candidate side by side:
+
+\begin{table}[htpb]
+\centering
+\caption{Every swept vocabulary size, compared directly: embedding parameter cost against the two comparable quality metrics (fertility, BPB).}
+\label{tab:vocab_candidates}
+\vspace{2mm}
+\resizebox{\textwidth}{!}{
+\begin{tabular}{rrrrrl}
+\toprule
+\textbf{$|V|$} & \textbf{Embed. Params} & \textbf{\% of $25\text{M}$ Budget} & \textbf{Hindi Fert. / BPB} & \textbf{Nepali Fert. / BPB} & \textbf{Feasible?} \\
+\midrule
+4,096  & 2.10M  & 8.4\%   & 1.577 / 1.198 & 1.792 / 1.087 & yes \\
+\textbf{8,192}  & \textbf{4.19M}  & \textbf{16.8\%}  & \textbf{1.390 / 1.101} & \textbf{1.530 / 0.990} & \textbf{yes -- chosen} \\
+16,384 & 8.39M  & 33.6\%  & 1.271 / 1.032 & 1.359 / 0.922 & yes, but expensive \\
+32,768 & 16.78M & 67.1\%  & 1.202 / 0.988 & 1.248 / 0.874 & barely -- leaves almost nothing for the backbone \\
+65,536 & 33.55M & 134.2\% & 1.165 / 0.962 & 1.180 / 0.843 & no -- exceeds the entire $25\text{M}$ budget on its own \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Working through the candidates pairwise, in order:
 \begin{itemize}[label=\textbullet]
-    \item With $|V| = 16,384$, the embedding table alone is $16,384 \times 512 = 8.39\text{M}$ parameters, or $33.6\%$ of the total budget.
-    \item With $|V| = 32,768$, that jumps to $32,768 \times 512 = 16.78\text{M}$ parameters, $67.1\%$ of the budget.
+    \item \textbf{65,536 vs. everything else:} ruled out immediately, no quality comparison needed. Its embedding table alone is $134.2\%$ of the entire $25\text{M}$ budget, so it is not a smaller-vs-bigger tradeoff, it is mathematically infeasible.
+    \item \textbf{32,768 vs. 16,384:} $32,768$ improves BPB by only about $4$--$5\%$ over $16,384$ (Hindi $1.032\to0.988$, Nepali $0.922\to0.874$), while its embedding table jumps to $67.1\%$ of the whole budget, leaving well under a third of $25\text{M}$ for every attention layer, feed-forward block, and layer norm combined. Not a viable model, so $32,768$ is also out regardless of what the quality numbers say.
+    \item \textbf{16,384 vs. 8,192:} this is the real comparison. $16,384$ is better on every quality metric, fertility drops another $8.6\%$ in Hindi and $11.2\%$ in Nepali, and BPB improves by about $6$--$7\%$ further, but it costs exactly double the embedding budget ($16.8\%\to33.6\%$ of the entire model) for roughly half the relative BPB improvement that the previous doubling ($4,096\to8,192$) bought. That is a worse exchange rate than the step before it, and it lands squarely on the wrong side of course staff's explicit $5\text{k}$--$10\text{k}$ guidance. \textbf{$16,384$ is marginally better; $8,192$ is the pick because the marginal gain is not worth another $16.8$ percentage points of the entire parameter budget.}
+    \item \textbf{8,192 vs. 4,096:} this comparison goes the other way. $8,192$ costs roughly double the embedding budget of $4,096$ ($8.4\%\to16.8\%$), but for that it buys a substantial quality jump, fertility improves $11.9\%$ in Hindi and $14.6\%$ in Nepali, BPB improves $8$--$9\%$, clearing the $5\text{k}$--$10\text{k}$ floor course staff asked for. Here the exchange rate is favorable: a large quality gain for a small, affordable cost increase. \textbf{$8,192$ is better than $4,096$, not just cheaper.}
 \end{itemize}
-Doubling the vocabulary from $16\text{k}$ to $32\text{k}$ only improves fertility by $5.4\%$ in Hindi ($1.271 \to 1.202$) and $8.2\%$ in Nepali ($1.359 \to 1.248$), while costing another $8.39\text{M}$ parameters, roughly a third of the entire budget. That is not a good trade, so I went with \textbf{$|V|=16,384$ ($2^{14}$)} for both languages.
+
+Put together: $8,192$ is the only size that is both a clear improvement over the smaller candidate and clearly not worth abandoning for the larger ones, which is exactly the profile of a well-chosen middle point rather than a compromise. \textbf{Chosen vocabulary size: $|V|=8,192$ ($2^{13}$) for both languages.} Every size in the sweep was already trained, so making this switch needed no retraining, just re-running the evaluation and report-generation scripts against the already-trained $8,192$ models.
+
+Figure~\ref{fig:cost_benefit} plots the same table visually: embedding cost (red) rising linearly with $|V|$ against BPB (blue) improving with steadily diminishing returns, for both languages. The chosen point sits right where the cost curve is still cheap but the BPB curve has already captured most of its available improvement.
+
+\begin{figure}[htpb]
+\centering
+\includegraphics[width=0.95\textwidth]{vocab_cost_benefit.png}
+\caption{Embedding parameter cost as a share of the fixed $25\text{M}$ budget (red, left axis) against bits-per-byte (blue, right axis) across the swept vocabulary sizes. Cost rises linearly with $|V|$; BPB improves with diminishing returns per doubling. The dashed line marks the chosen size ($8{,}192$); the dotted line marks the $16{,}384$ comparison point.}
+\label{fig:cost_benefit}
+\end{figure}
+
+This same direction, that smaller models should use proportionally smaller vocabularies than the $32\text{k}$--$128\text{k}$ used by billion-parameter models like GPT-4 or Llama, is also the finding of Tao et al. (2024), \emph{``Scaling Laws with Vocabulary: Larger Models Deserve Larger Vocabularies,''} which extends the Chinchilla framework to treat vocabulary size as a third scaling axis alongside parameters and data, and finds the compute-optimal vocabulary size grows with model scale, but sublinearly. A $25\text{M}$-parameter model is nowhere near the regime those large vocabularies were tuned for, so $8,192$ is consistent with that literature, not just with this project's own local sweep.
 
 \section{Linguistic and Statistical Analysis}
 
@@ -363,25 +403,26 @@ Doubling the vocabulary from $16\text{k}$ to $32\text{k}$ only improves fertilit
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=\textwidth]{difficulty_fertility_curves.png}
-\caption{How fertility changes across six sentence difficulty tiers, from trivial to likely out-of-vocabulary, for every swept vocabulary size.}
+\caption{How fertility changes across six sentence difficulty tiers, from trivial to extreme (rare, heavily-fragmented compounds), for every swept vocabulary size.}
 \label{fig:difficulty_curves}
 \end{figure}
 
 \subsection{Vocabulary Composition and Zipf Dynamics}
-At $|V|=16,384$, $97.1\%$ of both vocabularies is made up of real multi-character subword merges (Figure~\ref{fig:linguistic_breakdown}, left):
+At $|V|=8,192$, $93.3\%$ of both vocabularies is made up of real multi-character subword merges (Figure~\ref{fig:linguistic_breakdown}, left):
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Hindi:} 256 byte-fallback slots, 3 special tokens (\texttt{<unk>}, \texttt{<s>}, \texttt{</s>}), 212 single-character pieces, and 15,913 multi-character merges.
-    \item \textbf{Nepali:} 256 byte-fallback slots, 3 special tokens, 211 single-character pieces, and 15,914 multi-character merges.
-    \item \textbf{Devanagari Coverage:} all 128 of the 128 assigned Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}) get their own single-character vocabulary slot, $100.0\%$ coverage.
+    \item \textbf{Hindi:} 256 byte-fallback slots, 3 special tokens (\texttt{<unk>}, \texttt{<s>}, \texttt{</s>}), 289 single-character pieces, and 7,644 multi-character merges.
+    \item \textbf{Nepali:} 256 byte-fallback slots, 3 special tokens, 289 single-character pieces, and 7,644 multi-character merges.
+    \item \textbf{Devanagari Coverage:} all 128 of the 128 assigned Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}) get their own single-character vocabulary slot, $100.0\%$ coverage, same as at $|V|=16,384$.
 \end{itemize}
-Looking at the Zipf distribution on held-out text, just the top $1.6\%$ of Hindi's vocabulary (254 pieces) already accounts for half of all token occurrences, while Nepali needs the top $4.0\%$ (627 pieces) to reach that same $50\%$ mark, which lines up with Nepali having more morphological variety.
+The two languages land on identical base-character counts because they draw from the exact same allow-listed character set (Devanagari block, ZWJ/ZWNJ, shared punctuation), so with only $8,192$ slots to work with, the tighter budget spends a smaller absolute number on multi-character merges than the $16,384$ tokenizer did, but the two languages are still affected almost identically. Looking at the Zipf distribution on held-out text, just the top $2.8\%$ of Hindi's vocabulary (229 pieces) already accounts for half of all token occurrences, while Nepali needs the top $5.7\%$ (470 pieces) to reach that same $50\%$ mark, which lines up with Nepali having more morphological variety.
 
 \subsection{Akshara Preservation and Morphological Segmentation}
-In Devanagari orthography, an \emph{akshara} (an orthographic syllable, roughly $C^*(VC^*)$) is the basic phonological unit. A good subword segmentation should try not to split a consonant apart from its dependent vowel sign (matra). Here is how the two tokenizers do at $|V|=16,384$:
+In Devanagari orthography, an \emph{akshara} (an orthographic syllable, roughly $C^*(VC^*)$) is the basic phonological unit. A good subword segmentation should try not to split a consonant apart from its dependent vowel sign (matra). Here is how the two tokenizers do at $|V|=8,192$:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Hindi:} $58.3\%$ intact aksharas, $30.4\%$ matra splits, $11.3\%$ other intra-akshara splits, $0.0\%$ byte fallbacks.
-    \item \textbf{Nepali:} $74.5\%$ intact aksharas, $16.2\%$ matra splits, $9.2\%$ other intra-akshara splits, $0.0\%$ byte fallbacks.
+    \item \textbf{Hindi:} $54.2\%$ intact aksharas, $32.3\%$ matra splits, $13.4\%$ other intra-akshara splits, $0.0\%$ byte fallbacks.
+    \item \textbf{Nepali:} $68.6\%$ intact aksharas, $19.0\%$ matra splits, $12.5\%$ other intra-akshara splits, $0.0\%$ byte fallbacks.
 \end{itemize}
+Both numbers are a bit lower than the $16,384$ tokenizer got ($58.3\%$/$74.5\%$ intact), which is the direct tradeoff for the smaller vocabulary: with fewer merge slots available, more consonant-matra pairs end up split across a token boundary instead of staying fused into one piece.
 
 \noindent\textbf{Some real stem and suffix splits:}
 \begin{itemize}[label=\textbullet]
@@ -389,56 +430,58 @@ In Devanagari orthography, an \emph{akshara} (an orthographic syllable, roughly 
     \item \textbf{Nepali Clitics:} \dn{घटनाहरू} $\to$ \dn{['घटना', 'हरू']}, \dn{जनसंख्याको} $\to$ \dn{['जनसंख्या', 'को']}, \dn{संसारबाट} $\to$ \dn{['संसार', 'बाट']}, \dn{संयन्त्रलाई} $\to$ \dn{['संयन्त्र', 'लाई']}, \dn{नीतिले} $\to$ \dn{['नीति', 'ले']}.
 \end{itemize}
 
-\noindent\textbf{A full sentence, tokenized ($|V|=16,384$):}
+\noindent\textbf{A full sentence, tokenized ($|V|=8,192$):}
 \begin{itemize}[label=\textbullet]
     \item \textbf{Hindi:} \dn{वह लगातार रोता रहा और सब लोग देखते रहे।} \\
     $\to$ \dn{['\_वह', '\_लगातार', '\_रो', 'ता', '\_रहा', '\_और', '\_सब', '\_लोग', '\_देखते', '\_रहे', '।']}
     \item \textbf{Nepali:} \dn{ऊ लगातार रुँदै थियो र सबैले हेरिरहे।} \\
-    $\to$ \dn{['\_ऊ', '\_लगातार', '\_रु', 'ँदै', '\_थियो', '\_र', '\_सबैले', '\_हेरि', 'रहे', '।']}
+    $\to$ \dn{['\_ऊ', '\_लगातार', '\_रु', 'ँदै', '\_थियो', '\_र', '\_सबैले', '\_ह', 'ेरि', 'रह', 'े', '।']}
 \end{itemize}
+The Hindi split is identical to what the $16,384$ tokenizer produces, but the Nepali one is not: \dn{हेरिरहे} splits into four pieces instead of two at the smaller vocabulary size, which is the same fertility-versus-embedding-budget tradeoff showing up at the sentence level.
 
 \subsection{Sentence-Level Difficulty Analysis}
 
 \begin{table}[htpb]
 \centering
-\caption{Fertility (tokens per word) across sentence difficulty tiers, from trivial to likely out-of-vocabulary.}
+\caption{Fertility (tokens per word) across sentence difficulty tiers, from trivial to extreme.}
 \label{tab:difficulty_fertility}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
 \begin{tabular}{llrrrrr}
 \toprule
-\textbf{Difficulty Tier} & \textbf{Language} & \textbf{4,096} & \textbf{8,192} & \textbf{16,384 (Chosen)} & \textbf{32,768} & \textbf{65,536} \\
+\textbf{Difficulty Tier} & \textbf{Language} & \textbf{4,096} & \textbf{8,192 (Chosen)} & \textbf{16,384} & \textbf{32,768} & \textbf{65,536} \\
 \midrule
 1. Trivial & Hindi & 1.200 & 1.200 & 1.200 & 1.200 & 1.200 \\
-           & Nepali & 2.333 & 1.667 & 1.667 & 1.667 & 1.333 \\
-2. Simple  & Hindi & 1.200 & 1.200 & 1.200 & 1.200 & 1.200 \\
            & Nepali & 1.200 & 1.200 & 1.200 & 1.200 & 1.200 \\
-3. Moderate& Hindi & 1.625 & 1.125 & 1.125 & 1.125 & 1.125 \\
-           & Nepali & 1.667 & 1.333 & 1.167 & 1.167 & 1.167 \\
-4. Complex & Hindi & 1.750 & 1.167 & 1.083 & 1.083 & 1.083 \\
-           & Nepali & 1.889 & 1.556 & 1.333 & 1.333 & 1.111 \\
-5. Technical& Hindi& 2.533 & 2.333 & 1.933 & 1.533 & 1.133 \\
-           & Nepali & 2.917 & 2.333 & 2.167 & 2.000 & 1.750 \\
-6. Likely-OOV& Hindi& 3.083 & 2.917 & 2.417 & 2.167 & 1.833 \\
+2. Simple  & Hindi & 1.143 & 1.143 & 1.143 & 1.143 & 1.143 \\
+           & Nepali & 1.600 & 1.400 & 1.200 & 1.200 & 1.200 \\
+3. Moderate& Hindi & 1.615 & 1.231 & 1.077 & 1.077 & 1.077 \\
+           & Nepali & 1.778 & 1.556 & 1.444 & 1.333 & 1.111 \\
+4. Complex & Hindi & 1.882 & 1.471 & 1.235 & 1.176 & 1.059 \\
+           & Nepali & 2.778 & 2.444 & 1.889 & 1.667 & 1.556 \\
+5. Technical& Hindi& 2.000 & 1.688 & 1.438 & 1.250 & 1.125 \\
+           & Nepali & 2.636 & 2.182 & 2.000 & 1.727 & 1.455 \\
+6. Extreme & Hindi& 3.083 & 2.917 & 2.417 & 2.167 & 1.833 \\
            & Nepali & 4.000 & 3.889 & 3.333 & 3.000 & 2.667 \\
 \bottomrule
 \end{tabular}
 }
 \end{table}
 
-\noindent\textbf{Full token-by-token breakdown of the hardest sentence (tier 6, a likely out-of-vocabulary transliterated compound):}
+\noindent\textbf{Full token-by-token breakdown of the hardest sentence (tier 6, a rare technical compound that fragments heavily, though never actually out-of-vocabulary thanks to byte-fallback and the base-alphabet seeding):}
 \begin{itemize}[label=\textbullet]
     \item \textbf{Hindi Target:} \dn{न्यूरालिंक के ब्रेन-चिप इम्प्लांट ने पक्षाघातग्रस्त रोगियों में न्यूरोप्लास्टिसिटी की पुष्टि की।}
     \begin{itemize}[label=$\circ$]
-        \item $|V|=16,384$ (29 tokens, 0 byte fallbacks, 0 UNK): \\
-        {\sloppy \dn{['\_न', '्यूर', 'ाल', 'िंक', '\_के', '\_ब्रेन', '-', 'च', 'िप', '\_इम्प', '्ला', 'ंट', '\_ने', '\_प', 'क्षा', 'घात', 'ग्रस्त', '\_रोगियों', '\_में', '\_न्यू', 'रो', 'प्ला', 'स्ट', 'िस', 'िटी', '\_की', '\_पुष्टि', '\_की', '।']}\par}
+        \item $|V|=8,192$ (35 tokens, 0 byte fallbacks, 0 UNK): \\
+        {\sloppy \dn{['\_न', '्य', 'ूर', 'ाल', 'िंक', '\_के', '\_ब', '्रेन', '-', 'च', 'िप', '\_इ', 'म्प', '्ला', 'ंट', '\_ने', '\_प', 'क्षा', 'घ', 'ात', 'ग्रस्त', '\_रोग', 'ियों', '\_में', '\_न्यू', 'रो', 'प', '्ला', 'स्ट', 'िस', 'िटी', '\_की', '\_पुष्टि', '\_की', '।']}\par}
     \end{itemize}
     \item \textbf{Nepali Target:} \dn{न्युरालिंकको ब्रेन-चिप इम्प्लान्टले पक्षाघात भएका बिरामीहरूमा न्युरोप्लास्टिसिटी पुष्टि गर्‍यो।}
     \begin{itemize}[label=$\circ$]
-        \item $|V|=16,384$ (30 tokens, 0 byte fallbacks, 0 UNK): \\
-        {\sloppy \dn{['\_न्य', 'ुर', 'ालि', 'ंक', 'को', '\_ब्र', 'ेन', '-', 'चि', 'प', '\_इ', 'म्', 'प्ला', 'न्ट', 'ले', '\_प', 'क्षा', 'घात', '\_भएका', '\_बिरामी', 'हरूमा', '\_न्युरो', 'प्ला', 'स्टि', 'सिटी', '\_पुष्टि', '\_गर्', '\char"200D', 'यो', '।']}\par}
+        \item $|V|=8,192$ (35 tokens, 0 byte fallbacks, 0 UNK): \\
+        {\sloppy \dn{['\_न्य', 'ुर', 'ालि', 'ंक', 'को', '\_ब्र', 'ेन', '-', 'चि', 'प', '\_इ', 'म्', 'प्', 'ला', 'न्ट', 'ले', '\_प', 'क्षा', 'घा', 'त', '\_भएका', '\_बिरामी', 'हरूमा', '\_न्य', 'ुरो', 'प्', 'ला', 'स्टि', 'सि', 'टी', '\_पुष्टि', '\_गर्', '\char"200D', 'यो', '।']}\par}
     \end{itemize}
 \end{itemize}
+This is the deliberately hardest sentence in the stress set (rare technical loanwords, a compound noun, an unusual verb inflection), and it shows the cost of the smaller vocabulary most clearly: both languages need 35 tokens at $|V|=8,192$ versus 29--30 at $|V|=16,384$, splitting proper nouns like \dn{न्यूरालिंक} down almost to individual syllables. Even here, though, byte fallback and UNK both stay at zero, so nothing is actually unencodable, it just costs more tokens.
 
 \subsection{Adversarial Stress Testing}
 I put together 10 stress test categories and ran them against all 10 trained tokenizers, 100 tests total. Every single one passed, with \textbf{0 exceptions and 0 roundtrip decoding failures} (meaning $\text{decode}(\text{encode}(x)) \equiv \text{normalize}(x)$ held every time):
@@ -467,17 +510,17 @@ I put together 10 stress test categories and ran them against all 10 trained tok
 \toprule
 \textbf{Language} & \textbf{$|V|$} & \textbf{Single-Thread (tok/s)} & \textbf{Single-Thread (MB/s)} & \textbf{8-Thread (tok/s)} & \textbf{8-Thread (MB/s)} & \textbf{Speedup} \\
 \midrule
-Hindi & 4,096  & $1.278 \times 10^6$ & 9.99  & $5.468 \times 10^6$ & 42.74 & $4.28\times$ \\
-Hindi & 8,192  & $1.038 \times 10^6$ & 9.20  & $4.748 \times 10^6$ & 42.09 & $4.58\times$ \\
-Hindi & \textbf{16,384} & $\mathbf{8.876 \times 10^5}$ & \textbf{8.66}  & $\mathbf{4.131 \times 10^6}$ & \textbf{40.30} & $\mathbf{4.65\times}$ \\
-Hindi & 32,768 & $7.814 \times 10^5$ & 8.13  & $3.580 \times 10^6$ & 37.24 & $4.58\times$ \\
-Hindi & 65,536 & $7.260 \times 10^5$ & 7.88  & $3.421 \times 10^6$ & 37.13 & $4.71\times$ \\
+Hindi & 4,096  & $1.203 \times 10^6$ & 9.14  & $4.900 \times 10^6$ & 37.25 & $4.07\times$ \\
+Hindi & \textbf{8,192} & $\mathbf{9.724 \times 10^5}$ & \textbf{8.37}  & $\mathbf{4.058 \times 10^6}$ & \textbf{34.92} & $\mathbf{4.17\times}$ \\
+Hindi & 16,384 & $8.245 \times 10^5$ & 7.82  & $3.481 \times 10^6$ & 33.03 & $4.22\times$ \\
+Hindi & 32,768 & $7.316 \times 10^5$ & 7.42  & $3.196 \times 10^6$ & 32.43 & $4.37\times$ \\
+Hindi & 65,536 & $6.673 \times 10^5$ & 7.09  & $2.907 \times 10^6$ & 30.89 & $4.36\times$ \\
 \midrule
-Nepali & 4,096  & $1.258 \times 10^6$ & 12.40 & $5.876 \times 10^6$ & 57.91 & $4.67\times$ \\
-Nepali & 8,192  & $1.009 \times 10^6$ & 11.67 & $5.095 \times 10^6$ & 58.95 & $5.05\times$ \\
-Nepali & \textbf{16,384} & $\mathbf{8.447 \times 10^5}$ & \textbf{11.02} & $\mathbf{4.285 \times 10^6}$ & \textbf{55.90} & $\mathbf{5.07\times}$ \\
-Nepali & 32,768 & $7.278 \times 10^5$ & 10.33 & $3.925 \times 10^6$ & 55.71 & $5.39\times$ \\
-Nepali & 65,536 & $6.531 \times 10^5$ & 9.78  & $3.403 \times 10^6$ & 50.98 & $5.21\times$ \\
+Nepali & 4,096  & $1.222 \times 10^6$ & 12.16 & $5.443 \times 10^6$ & 54.16 & $4.45\times$ \\
+Nepali & \textbf{8,192} & $\mathbf{9.684 \times 10^5}$ & \textbf{11.34} & $\mathbf{4.630 \times 10^6}$ & \textbf{54.22} & $\mathbf{4.78\times}$ \\
+Nepali & 16,384 & $8.238 \times 10^5$ & 10.88 & $3.936 \times 10^6$ & 51.98 & $4.78\times$ \\
+Nepali & 32,768 & $7.154 \times 10^5$ & 10.27 & $3.568 \times 10^6$ & 51.23 & $4.99\times$ \\
+Nepali & 65,536 & $6.365 \times 10^5$ & 9.64  & $3.342 \times 10^6$ & 50.63 & $5.25\times$ \\
 \bottomrule
 \end{tabular}
 }
@@ -487,8 +530,8 @@ Nepali & 65,536 & $6.531 \times 10^5$ & 9.78  & $3.403 \times 10^6$ & 50.98 & $5
 
 To make sure I actually meet the Phase 1 requirements, I checked both corpora against the target volume, the manual provenance floor, and pipeline isolation:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Data Scale Target:} the final corpora come out to \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, well past the $500\text{M}$ floor.
-    \item \textbf{Manual Provenance Floor:} self-collected sources make up \textbf{26.5\%} of Hindi's tokens ($155.2\text{M}$) and \textbf{23.0\%} of Nepali's ($156.5\text{M}$), both above the required $\ge 20\%$ floor.
+    \item \textbf{Data Scale Target:} the final corpora come out to \textbf{635,561,945 tokens} for Hindi and \textbf{765,568,317 tokens} for Nepali, well past the $500\text{M}$ floor.
+    \item \textbf{Manual Provenance Floor:} self-collected sources make up \textbf{26.2\%} of Hindi's tokens ($166.6\text{M}$) and \textbf{23.1\%} of Nepali's ($176.7\text{M}$), both above the required $\ge 20\%$ floor.
     \item \textbf{Strict Monolingual Independence:} no documents, vocabularies, or weights are shared between the two pipelines at any point.
 \end{itemize}
 
@@ -502,13 +545,13 @@ To make sure I actually meet the Phase 1 requirements, I checked both corpora ag
 \toprule
 \textbf{Language} & \textbf{Provenance} & \textbf{Kept Words} & \textbf{Sample Fertility} & \textbf{Est. Tokens} & \textbf{Token Share} & \textbf{Constraint Status} \\
 \midrule
-Hindi & Manual & 87,650,197 & 1.7704 & 155,177,311 & 26.5\% & PASS ($\ge 20\%$ floor) \\
-Hindi & Downloaded & 348,848,935 & 1.2327 & 430,036,963 & 73.5\% & n/a \\
-\textbf{Hindi} & \textbf{TOTAL} & \textbf{436,499,132} & \textbf{1.3407} & \textbf{585,214,274} & \textbf{100.0\%} & \textbf{PASS ($\ge 500\text{M}$ target)} \\
+Hindi & Manual & 87,650,197 & 1.9004 & 166,570,408 & 26.2\% & PASS ($\ge 20\%$ floor) \\
+Hindi & Downloaded & 348,848,935 & 1.3444 & 468,991,537 & 73.8\% & n/a \\
+\textbf{Hindi} & \textbf{TOTAL} & \textbf{436,499,132} & \textbf{1.4560} & \textbf{635,561,945} & \textbf{100.0\%} & \textbf{PASS ($\ge 500\text{M}$ target)} \\
 \midrule
-Nepali & Manual & 113,742,504 & 1.3762 & 156,526,974 & 23.0\% & PASS ($\ge 20\%$ floor) \\
-Nepali & Downloaded & 379,862,621 & 1.3781 & 523,502,287 & 77.0\% & n/a \\
-\textbf{Nepali} & \textbf{TOTAL} & \textbf{493,605,125} & \textbf{1.3777} & \textbf{680,029,261} & \textbf{100.0\%} & \textbf{PASS ($\ge 500\text{M}$ target)} \\
+Nepali & Manual & 113,742,504 & 1.5535 & 176,700,239 & 23.1\% & PASS ($\ge 20\%$ floor) \\
+Nepali & Downloaded & 379,862,621 & 1.5502 & 588,868,078 & 76.9\% & n/a \\
+\textbf{Nepali} & \textbf{TOTAL} & \textbf{493,605,125} & \textbf{1.5510} & \textbf{765,568,317} & \textbf{100.0\%} & \textbf{PASS ($\ge 500\text{M}$ target)} \\
 \bottomrule
 \end{tabular}
 }
@@ -518,9 +561,9 @@ Nepali & Downloaded & 379,862,621 & 1.3781 & 523,502,287 & 77.0\% & n/a \\
 
 Everything for Phase 1 is done, checked, and committed:
 \begin{enumerate}[label=\textbf{\arabic*.}]
-    \item \textbf{Corpus Scale:} \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, both past the 500M target.
-    \item \textbf{Manual Provenance Floor:} \textbf{26.5\%} of Hindi's tokens and \textbf{23.0\%} of Nepali's come from self-collected sources, both above the $\ge 20\%$ requirement.
-    \item \textbf{Tokenizer Quality:} the $|V|=16,384$ SentencePiece BPE models get fertility of $1.271$ for Hindi and $1.359$ for Nepali, with \textbf{0.0000\% UNK} and \textbf{0.0000\% byte-fallback}.
+    \item \textbf{Corpus Scale:} \textbf{635,561,945 tokens} for Hindi and \textbf{765,568,317 tokens} for Nepali, both past the 500M target.
+    \item \textbf{Manual Provenance Floor:} \textbf{26.2\%} of Hindi's tokens and \textbf{23.1\%} of Nepali's come from self-collected sources, both above the $\ge 20\%$ requirement.
+    \item \textbf{Tokenizer Quality:} the $|V|=8,192$ SentencePiece BPE models get fertility of $1.390$ for Hindi and $1.530$ for Nepali, with \textbf{0.0000\% UNK} and \textbf{0.0000\% byte-fallback}.
     \item \textbf{Artifact Availability:} the tokenizers, the KenLM filter binaries, the deduplicated splits, and the verified datasets are all committed in the standard directory layout.
 \end{enumerate}
 

@@ -75,16 +75,11 @@ class WikitextCleaner:
         # [^\]]* would stop at the *first* "]]" it meets, which is often a
         # nested wikilink inside the image's own caption (e.g.
         # "[[चित्र:x.jpg|thumb|[[साहित्य]] बारेमा]]") rather than the File/
-        # Image link's real closing "]]" -- confirmed on real data: this
-        # left orphaned "]]" and trailing caption fragments in extracted
-        # Wikipedia text (caught downstream by quality_filters's Devanagari
-        # allow-list, which strips "]" as disallowed punctuation, but the
-        # leak indicates the wikitext parser itself wasn't fully stripping
-        # markup, which is worth fixing at the source rather than relying on
-        # downstream cleanup to mask it). The alternation lets one level of
-        # nested "[[...]]" appear inside the caption -- the realistic case
-        # for MediaWiki image captions -- before requiring the real closing
-        # "]]".
+        # Image link's real closing "]]", leaving orphaned "]]" and trailing
+        # caption fragments in the extracted text. The alternation lets one
+        # level of nested "[[...]]" appear inside the caption -- the
+        # realistic case for MediaWiki image captions -- before requiring
+        # the real closing "]]".
         text = re.sub(
             r"\[\[(?:File|Image|चित्र|फाइल|श्रेणी|वर्ग):(?:[^\[\]]|\[\[[^\[\]]*\]\])*\]\]",
             "",

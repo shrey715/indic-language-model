@@ -5,9 +5,6 @@ Purpose: Shared crawl-compliance policy for every collection source that
 fetches from the live web (news/scrape.py, archive_org/collect.py,
 wikipedia/downloader.py) -- live robots.txt checking plus the project's
 named-AI-training-bot exclusion policy (docs/directive_phase1.md section 3).
-Originally lived inside a since-removed government-PDF collector and was
-imported sideways from the news scraper; pulled out here since it's a
-genuinely shared cross-cutting concern owned by no single source.
 
 Policy: a domain is only compliant to crawl if (a) its robots.txt is
 reachable, (b) this crawler's own User-Agent is not disallowed from "/", and
@@ -57,14 +54,13 @@ def _parse_robots_blocks(robots_text: str) -> Dict[str, List[str]]:
         crawlers listed together before one shared "Disallow: /") -- by
         accumulating consecutive User-agent lines into the current group and
         only starting a new group once a non-User-agent directive has been
-        seen for it. An earlier version reset to a single-agent group on
-        every User-agent line regardless of grouping, which silently
-        dropped Disallow rules for every agent but the last one listed in a
-        group -- confirmed on a synthetic case matching real robots.txt
-        structure ("User-agent: GPTBot" / "User-agent: CCBot" / "Disallow:
-        /"): GPTBot came back with no recorded rules at all, which would
-        have made RobotsChecker.check() wrongly conclude a site allowed a
-        named AI-training bot it had explicitly blocked.
+        seen for it. Resetting to a single-agent group on every User-agent
+        line regardless of grouping would silently drop Disallow rules for
+        every agent but the last one listed in a group (e.g. "User-agent:
+        GPTBot" / "User-agent: CCBot" / "Disallow: /" would leave GPTBot
+        with no recorded rules), making RobotsChecker.check() wrongly
+        conclude a site allowed a named AI-training bot it had explicitly
+        blocked.
     Parameters:
         robots_text: Raw robots.txt file contents.
     Return: Dict of {user_agent_token: [disallow_path, ...]}.

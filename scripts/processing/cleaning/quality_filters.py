@@ -43,14 +43,8 @@ per-document check like everything above -- language_id's fastText model,
 by contrast, is pretrained and needs no per-corpus fitting, so it belongs
 here alongside the other stateless checks.
 
-Language-ID history: fastText LID (the original plan in
-docs/directive_phase1.md) was initially left out -- it needed a new
-dependency and a model download, and bulk downloads from this network were
-heavily throttled for a time (see report/phase1/data_pipeline.tex,
-Challenges). No longer true on gnode050 (the model downloads in ~1 second),
-so it's now wired in as step 6 above; see language_id.py's module docstring
-for the model, the NumPy 2.x wrapper bug it works around, and how its
-rejection-confidence threshold was calibrated.
+See language_id.py's module docstring for the fastText model used and how
+its rejection-confidence threshold was calibrated.
 
 Usage:
     uv run scripts/processing/cleaning/quality_filters.py --lang nepali --dry-run
@@ -139,7 +133,7 @@ def clean_record(
     if is_list_like(text):
         return None, "list_like_not_prose"
 
-    top_word, top_count = Counter(words).most_common(1)[0]
+    _, top_count = Counter(words).most_common(1)[0]
     if top_count / word_count > MAX_TOP_WORD_SHARE:
         return None, "repeated_token_spam"
 

@@ -137,7 +137,6 @@ def process_language(
     rejected_jsonl = out_dir / "rejected.jsonl"
     base_wiki_url = f"https://{WIKI_LANG_CODE[lang]}.{project}.org/wiki/"
 
-    total_articles_seen = 0
     accepted_count = 0
     total_words = 0
     rejections_count = 0
@@ -158,7 +157,6 @@ def process_language(
 
     try:
         for article in stream_wiki_articles(dump_path):
-            total_articles_seen += 1
             raw_text = article["raw_text"]
             title = article["title"]
 

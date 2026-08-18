@@ -1,154 +1,57 @@
 """
 train.py (scripts.processing.tokenizer)
 
-Purpose: Shared BPE-tokenizer training logic used by both languages' entry
-points (<lang>/tokenizer/train_tokenizer.py) and by sweep_tokenizer_vocab.py.
-Trains via SentencePiece's BPE trainer (a pretrained tokenizer is disallowed
-for this project, but training a fresh vocab via a library is fine -- the
-vocab itself must be learned from this project's own corpus). Kept as pure
-training/measurement logic with no per-language path assumptions, so
-hindi/tokenizer/train_tokenizer.py and nepali/tokenizer/train_tokenizer.py
-stay thin and identical in shape while training on fully independent data
-(no shared vocab/weights) -- this module is shared *code*, not shared
-*data*.
+Purpose: Shared BPE-tokenizer training and measurement logic used by both
+languages' entry points (<lang>/tokenizer/train_tokenizer.py) and by
+sweep_tokenizer_vocab.py. A pretrained tokenizer is disallowed for this
+project, but training a fresh vocab via a library is fine -- the vocab
+itself must be learned from this project's own corpus. Kept per-language-
+path-agnostic so both entry points stay thin and train on fully independent
+data (no shared vocab/weights): this module is shared code, not shared data.
 
-Config choices, mapped to the standard five-stage tokenizer pipeline
-(normalizer -> pre-tokenizer -> model -> post-processor -> decoder):
-  - Normalizer: normalization_rule_name="identity" -- the corpus is already
-    NFC-normalized by scripts/processing/cleaning/normalization.py before
-    this stage ever sees it (confirmed via a full-corpus scan: 0% of
-    processed records were not already NFC-normalized). SentencePiece's
-    default normalization ("nmt_nfkc") does NFKC, which is more aggressive
-    than NFC and could alter Devanagari compatibility characters in ways
-    this project hasn't verified are safe -- identity avoids re-normalizing
-    on top of normalization already done deliberately upstream.
-  - Pre-tokenizer: split_digits=True -- ensures every digit is its own
-    pre-tokenization boundary before BPE merge-learning starts (so a
-    document isn't handed to the merge learner with an entire multi-digit
-    number as one opaque starting unit), matching modern practice
-    (GPT-4/Llama-class tokenizers all do this). Correction (2026-08-18):
-    this project's own earlier description of the flag ("digit sequences
-    split one digit per token, not merged into arbitrary multi-digit
-    chunks") overstated what it guarantees, and was corrected only after
-    directly testing it, not just trusting the original description --
-    split_digits does NOT prevent BPE from later re-merging digits into
-    multi-digit pieces once training runs; it only affects the initial
-    pre-tokenization boundary. Confirmed directly: real Hindi text trained
-    with this exact config still learns pieces like "▁२०१९" (2019) and
-    "▁१०००" (1000), because dates/years/statistics are extremely common in
-    real news/Wikipedia text -- this is expected, desirable behavior (the
-    same thing GPT-4-class tokenizers do for common numbers), not a defect.
-    Added 2026-08-17 after review against a five-stage tokenizer-pipeline
-    framework flagged this as unset (defaulting to off); every
-    currently-shipped tokenizer was retrained after this was added.
-  - Model: model_type="bpe" (not SentencePiece's default unigram-LM mode) --
-    project requirement. character_coverage=1.0 (not SentencePiece's more
-    common <1.0 for large-alphabet languages): combined with
-    byte_fallback=True, anything below 1.0 just trades "byte-fallback rate"
-    for "vocab slots spent on rare chars" -- since byte_fallback already
-    makes true <unk> impossible, there's no accuracy reason to leave any
-    observed character un-seeded, and 1.0 measurably lowers byte-fallback
-    rate (raised from 0.9995 alongside split_digits above, same review).
-  - Model, base-alphabet seeding (added 2026-08-17): character_coverage=1.0
-    turned out not to be a hard guarantee in practice -- a live check on the
-    16,384-vocab models found several genuinely-rare Devanagari characters
-    (Vedic accent marks, nukta letters like "ऩ", the archaic letter "ॹ")
-    that DO appear in the real training corpus (confirmed: 4-63 occurrences
-    each, grepped directly from the extracted corpus file, not assumed) but
-    still fell back to raw UTF-8 bytes at inference time -- most likely
-    because train_extremely_large_corpus=True's memory-bounded counting
-    path can miss characters that rare across a 300M+ word corpus, though
-    the exact internal mechanism wasn't fully traced. SentencePiece's own
-    purpose-built fix for this, `required_chars`, was tried first and
-    reproducibly crashes this project's installed sentencepiece==0.2.2
-    (`Check failed: freq > 0` -- confirmed by isolating it: the identical
-    corpus/vocab_size trains fine with required_chars removed, so it's not
-    a corpus problem). Fixed instead by seeding the trainer's input with an
-    extra synthetic file (BASE_ALPHABET_SEED_TEXT, generated by
-    _write_base_alphabet_seed_file) containing every character
-    devanagari_filter.strip_to_devanagari's allow-list can let through AND
-    that real text actually exercises -- the full Devanagari Unicode block
-    (U+0900-097F, all 128 codepoints, all assigned -- checked via
-    unicodedata.category, and already including the Devanagari digits
-    ०-९) plus ZWJ/ZWNJ and the fixed punctuation set, built directly from
-    that module's own allow-list constants rather than a separately
-    hardcoded range so the seed can't drift out of sync with it --
-    repeated BASE_ALPHABET_SEED_REPEAT times so every character clears
-    whatever frequency floor the counting path uses, relying on ordinary
-    character_coverage=1.0 rather than required_chars. Deliberately NOT
-    widened to cover Unicode blocks outside that allow-list (Devanagari
-    Extended, Vedic Extensions, smart quotes, ZWSP, BOM, ...), and
-    deliberately excludes ASCII digits despite the allow-list technically
-    permitting them (a documented defensive fallback there, not the real
-    path digits take -- normalization already canonicalizes every Western
-    digit to Devanagari first) -- confirmed by grepping both languages'
-    real training corpora directly that non-allow-listed blocks never
-    appear and ASCII digits appear in essentially zero documents (0 of
-    1,025,937 Hindi, 1 of 1,562,103 Nepali), so seeding either would spend
-    vocab slots for no benefit. Verified end to end on a real 100k-document
-    sample: every seeded character gets its own single-character piece,
-    and the previously-observed offenders (ऩ, ॹ, ऺ, ॒, ॽ) no longer
-    byte-fall-back. The seed costs well under 200 vocab slots (under 5% of
-    even the smallest swept vocab_size, 4,096) and is never seen by
-    measure_fertility, which only ever scores real held-out corpus text.
-  - Held-out measurement normalization (added 2026-08-17, same day):
-    base-alphabet seeding above turned out to fix only a small fraction of
-    the reported byte-fallback rate -- retraining with it barely moved the
-    number (Hindi 1.099%->1.098%, Nepali 0.956%->0.954% at vocab=16,384).
-    The dominant cause was a mismatch between load_held_out_texts() and
-    extract_corpus_file(): the latter collapses whitespace via
-    " ".join(text.split()) before training (a structural requirement of
-    SentencePiece's one-document-per-line input format, not just cleanup),
-    but the former passed raw document text straight through, embedded
-    newlines/NBSP/other Unicode space variants and all -- all of which
-    devanagari_filter.py's allow-list permits (it allows \\s generically)
-    but which the trained model never saw as training input, so every
-    occurrence byte-fell-back. Confirmed by direct measurement: a raw "\\n"
-    alone accounted for 98.8% of Hindi's and 85.2% of Nepali's
-    byte-fallback tokens at vocab=16,384. Fixed by pulling the
-    normalization out into its own function, normalize_for_tokenizer(),
-    and routing every text-before-tokenizer call site through it rather
-    than each re-typing the rule (or, in some cases, silently skipping
-    it): extract_corpus_file(), load_held_out_texts(),
-    <lang>/tokenizer/train_tokenizer.py's held-out loading (previously a
-    third, independently hand-duplicated, un-normalized copy of
-    load_held_out_texts()'s own logic -- same underlying bug), and
-    notebooks/03_tokenizer_stats.ipynb + notebooks/04_vocab_distribution.ipynb's
-    own held-out loaders (same duplication, now replaced with real calls
-    to load_held_out_texts() instead of a fourth and fifth hand-copy). On
-    the same real held-out data this drops byte-fallback to exactly
-    0.0000% for both languages at vocab=16,384 (and fertility measurably
-    improves too, since whitespace runs no longer inflate the token
-    count). No tokenizer retraining needed for this half of the fix -- it
-    was purely a measurement/eval bug, comparing the trained model against
-    text it was never trained to encode.
-  - Model (byte_fallback=True): rare/unseen glyphs that still fall outside
-    the (now 100%-coverage) seed vocab decompose to their UTF-8 bytes
-    instead of becoming a permanent <unk> -- required by this project's
-    no-pretrained-tokenizer constraint being satisfied without ever needing
-    a real <unk> token.
-  - Post-processor: none configured (no BOS/EOS) -- deliberately deferred to
-    Phase 2's dataloader rather than baked into the tokenizer itself, since
-    that's an architecture decision, not a vocabulary-learning one.
-  - Decoder: SentencePiece's own decode(), round-trip-verified against
-    every trained model (see notebooks/03_tokenizer_stats.ipynb's stress
-    tests and scripts/processing/tokenizer/test_train.py).
+Config choices (normalizer -> pre-tokenizer -> model -> post-processor -> decoder):
+  - Normalizer: "identity". The corpus is already NFC-normalized upstream
+    (normalization.py); SentencePiece's default NFKC normalization is more
+    aggressive and could alter Devanagari characters in unverified ways.
+  - Pre-tokenizer: split_digits=True, matching GPT-4/Llama-class tokenizers.
+    This only sets the initial pre-tokenization boundary -- BPE can still
+    re-merge digits into multi-digit pieces during training (e.g. years
+    like "२०१९" end up as single tokens), which is expected and desirable.
+  - Model: model_type="bpe" (project requirement, not SentencePiece's
+    default unigram mode). character_coverage=1.0, since with
+    byte_fallback=True already ruling out a true <unk>, leaving any
+    observed character un-seeded only trades a lower byte-fallback rate for
+    unused vocab slots.
+  - Model, base-alphabet seeding: character_coverage=1.0 alone still missed
+    a handful of genuinely rare Devanagari characters at inference time.
+    SentencePiece's own fix for this, `required_chars`, crashes this
+    project's installed sentencepiece==0.2.2, so instead the trainer's
+    input includes a synthetic seed file (BASE_ALPHABET_SEED_TEXT, written
+    by _write_base_alphabet_seed_file) containing every character
+    devanagari_filter.strip_to_devanagari's allow-list permits, built from
+    that module's own constants so it can't drift out of sync. ASCII
+    digits are deliberately excluded: normalization.py already converts
+    every Western digit to Devanagari before this stage, so seeding them
+    would spend vocab slots on content the corpus essentially never
+    contains.
+  - Held-out measurement: normalize_for_tokenizer() is the one
+    whitespace-normalization path used both at training time and at
+    measurement time, so a held-out sample is never compared against a
+    tokenizer using different whitespace handling than it was trained on.
+  - Model (byte_fallback=True): any glyph outside the seeded vocab
+    decomposes to UTF-8 bytes instead of becoming a permanent <unk>.
+  - Post-processor: none configured (no BOS/EOS) -- deferred to Phase 2's
+    dataloader, since that is an architecture decision, not a
+    vocabulary-learning one.
+  - Decoder: SentencePiece's own decode(), round-trip verified against every
+    trained model (see test_train.py and notebooks/03_tokenizer_stats.ipynb).
 
 VOCAB_SWEEP is the single source of truth for which vocab sizes get trained
-and compared, for both languages -- kept here (not duplicated as a literal
-list in each of hindi/tokenizer/train_tokenizer.py,
-nepali/tokenizer/train_tokenizer.py, and sweep_tokenizer_vocab.py) so
-"consistent sweep across languages" is structural, not just three lists that
-happen to currently match. The final vocab choice must be justified via
-fertility + UNK-rate measured on held-out text, not asserted upfront, which
-a wide shared sweep serves better than a narrow one.
-
-Values are exact powers of two (2**12 through 2**16), not round decimal
-thousands -- vocab/embedding dimensions that are powers of two align
-cleanly with GPU tensor-core and memory-allocation boundaries. This means
-consecutive sweep points double rather than stepping by 1.5x, so there's no
-in-between point at e.g. "24k" -- a real, accepted tradeoff for clean
-hardware alignment over finer sweep granularity.
+and compared for both languages, so a consistent sweep is structural rather
+than three lists that happen to match. Values are exact powers of two
+(2**12 through 2**16) to align with GPU tensor-core/memory boundaries; the
+final vocab choice is justified from fertility/UNK-rate measured on
+held-out text, not asserted upfront.
 
 Usage:
     from scripts.processing.tokenizer.train import VOCAB_SWEEP, train_bpe_tokenizer, measure_fertility
@@ -201,37 +104,12 @@ def _expand_unicode_range(range_str: str) -> str:
     return "".join(chr(c) for c in range(ord(start), ord(end) + 1))
 
 
-# Base-alphabet seeding -- see the module docstring's "base-alphabet
-# seeding" note for why this exists (character_coverage=1.0 alone left a
-# handful of genuinely-rare real characters byte-falling-back) and why it's
-# a corpus-seed file rather than SentencePiece's own required_chars option
-# (reproducibly crashes this project's installed sentencepiece==0.2.2).
-#
-# Deliberately scoped to exactly what devanagari_filter.strip_to_devanagari's
-# allow-list can let through AND what real text actually exercises -- not
-# the full Unicode Devanagari-adjacent surface (Devanagari Extended, Vedic
-# Extensions, smart quotes, ZWSP, BOM, ...). Confirmed, not assumed: none of
-# those other blocks appear anywhere in either language's real training
-# corpus (grepped directly), because strip_to_devanagari's allow-list
-# already strips them before this stage ever sees the text -- seeding for
-# characters the corpus can structurally never contain would just spend
-# vocab slots for nothing. If that allow-list is ever widened, this seed
-# tracks it automatically since it's built from the same constants, not a
-# separate hardcoded range.
-#
-# ASCII_DIGITS is deliberately excluded from the seed for the same reason,
-# even though devanagari_filter.py's allow-list technically permits it:
-# normalization.normalize_unicode_and_digits() canonicalizes every Western
-# digit to its Devanagari equivalent before strip_to_devanagari ever runs,
-# so devanagari_filter.py's own docstring calls ASCII-digit allow-listing
-# "a defensive fallback, not the primary path for digits reaching the
-# corpus." Confirmed, not assumed: a full scan of both languages' real
-# train.jsonl found an ASCII digit in 0/1,025,937 Hindi documents and
-# 1/1,562,103 Nepali documents -- Devanagari digits (०-९) are already
-# covered via DEVANAGARI_BLOCK itself, so seeding U+0030-0039 on top of
-# that would spend 10 vocab slots on characters real content essentially
-# never contains, for no fertility or byte-fallback benefit (the original
-# offender scan never found a digit among the actual causes either).
+# Base-alphabet seed text: see module docstring's "base-alphabet seeding"
+# note. Scoped to exactly what strip_to_devanagari's allow-list permits,
+# built from that module's own constants so it tracks the allow-list
+# automatically. ASCII digits excluded -- normalization.py already
+# canonicalizes Western digits to Devanagari before this stage runs, so the
+# corpus essentially never contains one.
 BASE_ALPHABET_SEED_TEXT = (
     _expand_unicode_range(DEVANAGARI_BLOCK)
     + ZERO_WIDTH_JOINERS
@@ -265,24 +143,14 @@ def _write_base_alphabet_seed_file(tmp_dir: Path) -> Path:
 
 def normalize_for_tokenizer(text: str) -> str:
     """
-    Purpose: The one whitespace-normalization rule any text must go through
-        before it touches this project's tokenizer, in training OR
-        measurement/inference -- collapses every whitespace run (newlines,
-        NBSP, and other Unicode space variants devanagari_filter.py's
-        allow-list permits via a generic \\s) down to single ASCII spaces.
-        Pulled out as its own named function specifically so there is one
-        place to call, not one rule re-typed at every call site: an earlier
-        version of this code had extract_corpus_file() apply this inline
-        while load_held_out_texts() and two independent notebook copies of
-        the same loading logic did not, which silently compared trained
-        models against text they were never trained to encode (a raw "\\n"
-        alone accounted for 98.8% of Hindi's and 85.2% of Nepali's measured
-        byte-fallback tokens at vocab=16,384 before this was fixed -- see
-        the module docstring's "held-out measurement normalization" note).
-        Applying this is a structural requirement, not just cleanup, for
-        the training side specifically: SentencePiece's plain-text trainer
-        input is one-document-per-line, so a raw embedded newline would
-        otherwise prematurely end a "line" mid-document.
+    Purpose: Collapse every whitespace run (newlines, NBSP, and other
+        Unicode space variants the cleaning allow-list permits) down to
+        single ASCII spaces. The one normalization path used both at
+        training time and at measurement time, so a held-out sample is
+        never compared against a tokenizer using different whitespace
+        handling than it was trained on. Also required structurally for
+        training: SentencePiece's plain-text input is one-document-per-line,
+        so a raw embedded newline would otherwise end a line mid-document.
     Parameters:
         text: Raw document text (already cleaned/filtered upstream).
     Return: Whitespace-normalized text, ready for corpus-file writing or
@@ -455,18 +323,12 @@ def measure_fertility(model_path: Path, texts: Iterable[str]) -> FertilityStats:
 def load_held_out_texts(jsonl_path: Path, limit: int) -> List[str]:
     """
     Purpose: Load up to `limit` cleaned document texts from a processed
-        split file (val.jsonl typically, but works identically for
-        train.jsonl or test.jsonl -- this function is split-agnostic, not
-        hardcoded to "val"), for fertility/UNK-rate measurement or any
-        other tokenizer-facing use. Applies normalize_for_tokenizer() --
-        see that function's docstring for why this matters (it's not
-        optional cleanup, it's what makes this measurement comparable to
-        what the tokenizer was actually trained on). Any future code that
-        needs to feed train/val/test text to a trained tokenizer (e.g. a
-        Phase 2 dataloader) should call this rather than re-reading jsonl
-        and normalizing ad hoc -- that duplication is exactly what caused
-        the held-out measurement bug this function's docstring note
-        describes.
+        split file (split-agnostic: works for val/train/test.jsonl alike),
+        for fertility/UNK-rate measurement or any other tokenizer-facing
+        use. Applies normalize_for_tokenizer() so the result matches what
+        the tokenizer was actually trained on; any code feeding train/val/
+        test text to a trained tokenizer should call this rather than
+        re-reading jsonl and normalizing ad hoc.
     Parameters:
         jsonl_path: Path to a <lang>/data/processed/<split>/<split>.jsonl file.
         limit: Maximum documents to load.
@@ -490,13 +352,8 @@ def measure_existing_sweep(repo_root: Path, lang: str, held_out_sample_size: int
     """
     Purpose: Re-measure fertility/UNK-rate for every VOCAB_SWEEP size that
         already has a trained model on disk for one language, without
-        retraining anything. Promoted from one-off recovery code used to
-        rebuild the tokenizer sweep report after sweep_tokenizer_vocab.py's
-        own documented parallel-run clobber bug (running --lang hindi and
-        --lang nepali as separate processes overwrites each other's section
-        of a shared report file) -- this is now the report generator's own
-        source of sweep numbers, so it never depends on that report file
-        having been freshly (or correctly) written by a prior run.
+        retraining anything -- the source of sweep numbers for report
+        generation, independent of any prior run's saved report file.
     Parameters:
         repo_root: Repository root path.
         lang: Language name ("hindi" or "nepali").

@@ -20,34 +20,20 @@ import re
 MIN_DEVANAGARI_RATIO = 0.70
 MAX_DIGIT_CHAR_RATIO = 0.30  # digit-character share above this => table/ID/phone-number boilerplate
 
-# ---------------------------------------------------------------------------
-# Unicode ranges used to build the character allow-list below, kept as named
-# constants (rather than bare hex inside the regex) so "why does U+200C
-# survive but U+0041 doesn't" has one place to check against the Unicode
-# block chart (https://www.unicode.org/charts/PDF/U0900.pdf). This is an
-# allow-list, not a deny-list, specifically because Sangraha's web-scraped
-# text mixes in Latin brand names/loanwords/parenthetical English glosses
-# (confirmed by sampling: ~10% of a 200k-line Nepali sample had Latin
-# characters, e.g. "एनसेल (Ncell)", "जब उ... Lifebogger", "BASF को Lucantin")
-# -- enumerating everything to strip would be an endless game of whack-a-mole
-# across scripts (Latin, Chinese, Arabic, emoji, ...); allow-listing the one
-# script the corpus should contain removes all of them, and any escape
-# sequences/control characters riding along with them, in one pass.
-#   DEVANAGARI_BLOCK    U+0900-U+097F: Devanagari letters, matras, virama,
-#                       danda/double-danda, and the Devanagari digits ०-९.
-#   ZERO_WIDTH_JOINERS  ZWNJ/ZWJ -- outside the Devanagari block itself, but
-#                       required to render some conjuncts correctly (e.g.
-#                       "क्‍ष"); stripping them would silently corrupt
-#                       otherwise-valid Devanagari text.
-#   ASCII_DIGITS        Western numerals are common in source text (years,
-#                       phone numbers, statistics) but are transliterated to
-#                       Devanagari numerals (normalization.py) before this
-#                       allow-list ever runs, so by the time text reaches
-#                       here no ASCII digit should remain in practice -- this
-#                       stays in the allow-list only as a defensive
-#                       fallback, not the primary path for digits reaching
-#                       the corpus.
-# ---------------------------------------------------------------------------
+# Unicode ranges for the character allow-list below, kept as named constants
+# so it's clear why e.g. ZWNJ survives but Latin letters don't, without
+# checking hex ranges against the Unicode block chart. This is an
+# allow-list, not a deny-list: Sangraha's web-scraped text mixes in Latin
+# brand names, loanwords, and glosses (e.g. "एनसेल (Ncell)"), and
+# allow-listing the one script the corpus should contain removes all of that
+# in one pass rather than denying script by script.
+#   DEVANAGARI_BLOCK    U+0900-U+097F: letters, matras, virama, danda, and
+#                       the Devanagari digits ०-९.
+#   ZERO_WIDTH_JOINERS  ZWNJ/ZWJ, required to render some conjuncts
+#                       correctly (e.g. "क्‍ष").
+#   ASCII_DIGITS        Kept only as a defensive fallback -- Western digits
+#                       are already canonicalized to Devanagari by
+#                       normalization.py before this stage runs.
 DEVANAGARI_BLOCK = "ऀ-ॿ"
 ZERO_WIDTH_JOINERS = "‌‍"
 ASCII_DIGITS = "0-9"

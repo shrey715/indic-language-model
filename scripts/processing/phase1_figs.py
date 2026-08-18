@@ -17,7 +17,8 @@ Generated Figures:
   8. akshara_preservation.png            - Linguistic syllable (akshara) preservation breakdown
   9. difficulty_fertility_curves.png     - Fertility progression across 6 linguistic difficulty tiers
   10. tokenizer_throughput.png           - Single-thread vs. 8-thread encoding throughput benchmarks
-  11. tables.md                          - Reference markdown tables
+  11. vocab_cost_benefit.png             - Embedding param cost vs. bits-per-byte crossover, the core vocab-size tradeoff
+  12. tables.md                          - Reference markdown tables
 
 Usage:
     uv run scripts/processing/phase1_figs.py
@@ -44,21 +45,25 @@ import seaborn as sns
 import sentencepiece as spm
 
 from scripts.common.paths import get_repo_root
+from scripts.processing.cleaning.quality_filters import clean_record
+from scripts.processing.common.records import iter_downloaded, iter_manual
 from scripts.processing.stats.corpus_stats import MANUAL_FRACTION_FLOOR, WORD_TARGET, build_language_report
 from scripts.processing.tokenizer.train import (
     VOCAB_SWEEP,
     FertilityStats,
     load_held_out_texts,
     measure_existing_sweep,
+    normalize_for_tokenizer,
 )
 
 LANGS = ["hindi", "nepali"]
 PALETTE = {"hindi": "#c0392b", "nepali": "#2471a3"}
 
-CHOSEN_VOCAB_SIZE = 16_384
-COMPARISON_VOCAB_SIZE = 32_768
+CHOSEN_VOCAB_SIZE = 8_192
+COMPARISON_VOCAB_SIZE = 16_384
 TARGET_MODEL_PARAMS = 25_000_000
 ASSUMED_HIDDEN_DIM = 512
+PROVENANCE_SAMPLE_CAP = 8_000
 
 sns.set_theme(style="whitegrid", context="notebook", font_scale=1.05)
 plt.rcParams["figure.dpi"] = 120
@@ -280,14 +285,113 @@ def fig_vocab_sweep(data: dict, out_dir: Path) -> None:
     plt.close(fig)
 
 
-def fig_token_distribution_provenance(repo_root: Path, out_dir: Path) -> None:
+def fig_vocab_cost_benefit(data: dict, out_dir: Path) -> None:
+    """
+    Cost-vs-benefit crossover plot for vocab size selection: embedding
+    parameter share of the fixed TARGET_MODEL_PARAMS budget (the cost, which
+    grows linearly with |V|) against bits-per-byte (the benefit, which
+    improves with diminishing returns) on the same |V| axis, one panel per
+    language. Bits-per-byte, not raw fertility or per-token perplexity, is
+    used for "benefit" because it is the one metric in the sweep that is
+    directly comparable across different vocab sizes -- entropy per token
+    isn't, since a bigger vocab trivially lowers loss-per-token just by
+    packing more original text into each token.
+    """
+    fig, axes = plt.subplots(1, 2, figsize=(14, 5.5))
+    for ax, lang in zip(axes, LANGS):
+        results: list[FertilityStats] = data[lang]["sweep_results"]
+        if not results:
+            continue
+        results = sorted(results, key=lambda s: s.vocab_size)
+        vocab_sizes = [s.vocab_size for s in results]
+        embed_pct = [(v * ASSUMED_HIDDEN_DIM) / TARGET_MODEL_PARAMS * 100 for v in vocab_sizes]
+        bpb = [s.bits_per_byte for s in results]
+
+        ax.set_xscale("log")
+        l1, = ax.plot(vocab_sizes, embed_pct, marker="s", color="#c0392b", label="Embedding cost (% of 25M param budget)")
+        ax.set_xlabel("Vocab size (|V|, log scale)")
+        ax.set_ylabel("Embedding cost (% of param budget)", color="#c0392b")
+        ax.tick_params(axis="y", labelcolor="#c0392b")
+
+        ax2 = ax.twinx()
+        l2, = ax2.plot(vocab_sizes, bpb, marker="o", color="#2471a3", label="Bits per byte (lower = better)")
+        ax2.set_ylabel("Bits per byte", color="#2471a3")
+        ax2.tick_params(axis="y", labelcolor="#2471a3")
+
+        vline = ax.axvline(CHOSEN_VOCAB_SIZE, color="black", linestyle="--", linewidth=1.2)
+        ax.axvline(COMPARISON_VOCAB_SIZE, color="gray", linestyle=":", linewidth=1.0)
+        ax.set_title(f"{lang.capitalize()}: embedding cost vs. compression benefit")
+        ax.legend([l1, l2, vline], ["Embedding cost", "Bits per byte", f"chosen ({CHOSEN_VOCAB_SIZE:,})"], fontsize=8, loc="upper left")
+
+    fig.tight_layout()
+    fig.savefig(out_dir / "vocab_cost_benefit.png")
+    plt.close(fig)
+
+
+def compute_provenance_token_estimates(repo_root: Path, data: dict) -> dict:
+    """
+    Purpose: Real, live estimate of total tokens per language, split by
+        manual vs. downloaded provenance -- NOT a hardcoded number. For
+        each (language, provenance) pair, samples up to
+        PROVENANCE_SAMPLE_CAP cleaned documents, encodes them with the
+        CHOSEN_VOCAB_SIZE tokenizer, measures the real sample fertility
+        (tokens/word), then multiplies that fertility by the provenance's
+        actual kept-word count from pipeline_stats.json. This is the same
+        methodology notebooks/04_vocab_distribution.ipynb used, kept here
+        so this script no longer depends on that notebook (or a stale
+        hardcoded number) ever being re-run to stay accurate -- changing
+        CHOSEN_VOCAB_SIZE and re-running this script is now enough on its own.
+    Parameters:
+        repo_root: Repository root path.
+        data: load_all()'s output (used for each language's real kept-word counts by provenance).
+    Return: {lang: {"manual": {...}, "downloaded": {...}, "total_tokens": float}}.
+    """
+    results = {}
+    for lang in LANGS:
+        model_path = repo_root / lang / "tokenizer" / "models" / f"{lang}_bpe_{CHOSEN_VOCAB_SIZE}.model"
+        sp = spm.SentencePieceProcessor(model_file=str(model_path))
+        by_prov = data[lang]["corpus_report"]["pipeline_stats"]["by_provenance"]
+
+        lang_result = {}
+        for prov, iterator in (("manual", iter_manual(lang, repo_root)), ("downloaded", iter_downloaded(lang, repo_root))):
+            words = tokens = n = 0
+            for record in iterator:
+                cleaned, reason = clean_record(record)
+                if cleaned is None:
+                    continue
+                text = normalize_for_tokenizer(cleaned.text)
+                words += len(text.split())
+                tokens += len(sp.encode(text, out_type=int))
+                n += 1
+                if n >= PROVENANCE_SAMPLE_CAP:
+                    break
+            sample_fertility = tokens / words if words else 0.0
+            real_words_kept = by_prov.get(prov, {}).get("words_kept", 0)
+            lang_result[prov] = {
+                "sample_docs": n,
+                "sample_fertility": sample_fertility,
+                "real_words_kept": real_words_kept,
+                "est_tokens": real_words_kept * sample_fertility,
+            }
+        lang_result["total_tokens"] = lang_result["manual"]["est_tokens"] + lang_result["downloaded"]["est_tokens"]
+        results[lang] = lang_result
+        print(
+            f"  [{lang}] manual: fertility={lang_result['manual']['sample_fertility']:.4f} -> "
+            f"{lang_result['manual']['est_tokens']:,.0f} tokens | downloaded: "
+            f"fertility={lang_result['downloaded']['sample_fertility']:.4f} -> "
+            f"{lang_result['downloaded']['est_tokens']:,.0f} tokens | total={lang_result['total_tokens']:,.0f}"
+        )
+    return results
+
+
+def fig_token_distribution_provenance(token_estimates: dict, out_dir: Path) -> None:
     """Token contribution by provenance (4 + 2 numbers) and total vs 500M target."""
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     x = np.arange(len(LANGS))
     width = 0.35
-    manual_tokens = [155.18, 156.53]
-    downloaded_tokens = [430.04, 523.50]
-    total_tokens = [585.21, 680.03]
+    manual_tokens = [token_estimates[lang]["manual"]["est_tokens"] / 1e6 for lang in LANGS]
+    downloaded_tokens = [token_estimates[lang]["downloaded"]["est_tokens"] / 1e6 for lang in LANGS]
+    total_tokens = [token_estimates[lang]["total_tokens"] / 1e6 for lang in LANGS]
 
     b1 = axes[0].bar(x - width / 2, manual_tokens, width, label="Manual sources", color="#27ae60", edgecolor="white")
     b2 = axes[0].bar(x + width / 2, downloaded_tokens, width, label="Downloaded (Sangraha)", color="#2980b9", edgecolor="white")
@@ -296,7 +400,7 @@ def fig_token_distribution_provenance(repo_root: Path, out_dir: Path) -> None:
     axes[0].set_xticks(x)
     axes[0].set_xticklabels([l.capitalize() for l in LANGS])
     axes[0].set_ylabel("Estimated million tokens")
-    axes[0].set_title("Token contribution by provenance (|V|=16,384)")
+    axes[0].set_title(f"Token contribution by provenance (|V|={CHOSEN_VOCAB_SIZE:,})")
     axes[0].legend()
 
     bars = axes[1].bar([l.capitalize() for l in LANGS], total_tokens, color=[PALETTE[l] for l in LANGS], edgecolor="white", width=0.5)
@@ -381,7 +485,7 @@ def fig_vocab_composition(models: dict, out_dir: Path) -> None:
     pivot_pct = pivot.div(pivot.sum(axis=1), axis=0) * 100
     pivot_pct.plot(kind="barh", stacked=True, ax=ax, colormap="tab20c", edgecolor="white", linewidth=0.8)
     ax.set_xlabel("Vocabulary Share (%)")
-    ax.set_title("Vocabulary composition breakdown (|V|=16,384)")
+    ax.set_title(f"Vocabulary composition breakdown (|V|={CHOSEN_VOCAB_SIZE:,})")
     ax.legend(bbox_to_anchor=(1.02, 1), loc="upper left", fontsize=9)
     fig.tight_layout()
     fig.savefig(out_dir / "vocab_composition.png")
@@ -423,7 +527,7 @@ def fig_akshara_preservation(models: dict, held_out: dict, out_dir: Path) -> Non
 
 
 def fig_difficulty_fertility_curves(models: dict, out_dir: Path) -> None:
-    """Sentence difficulty fertility curves from Trivial to Likely-OOV."""
+    """Sentence difficulty fertility curves from Trivial to Extreme."""
     STRESS_SENTENCES = [
         ("1. Trivial", "hindi", "यह एक अच्छा दिन है।"),
         ("1. Trivial", "nepali", "यो एउटा राम्रो दिन हो।"),
@@ -435,8 +539,8 @@ def fig_difficulty_fertility_curves(models: dict, out_dir: Path) -> None:
         ("4. Complex", "nepali", "जलवायु परिवर्तनका दुष्परिणामसँग जुध्न अन्तर्राष्ट्रिय स्तरमा कडा कदम चालिँदैछ।"),
         ("5. Technical", "hindi", "क्वांटम कंप्यूटिंग और क्रिप्टोग्राफी के समन्वय से साइबर सुरक्षा के नए आयाम स्थापित हो रहे हैं।"),
         ("5. Technical", "nepali", "क्वान्टम कम्प्युटिङ र क्रिप्टोग्राफीको समन्वयले साइबर सुरक्षाका नयाँ आयाम स्थापित गर्दैछन्।"),
-        ("6. Likely-OOV", "hindi", "न्यूरालिंक के ब्रेन-चिप इम्प्लांट ने पक्षाघातग्रस्त रोगियों में न्यूरोप्लास्टिसिटी की पुष्टि की।"),
-        ("6. Likely-OOV", "nepali", "न्युरालिंकको ब्रेन-चिप इम्प्लान्टले पक्षाघात भएका बिरामीहरूमा न्युरोप्लास्टिसिटी पुष्टि गर्‍यो।"),
+        ("6. Extreme", "hindi", "न्यूरालिंक के ब्रेन-चिप इम्प्लांट ने पक्षाघातग्रस्त रोगियों में न्यूरोप्लास्टिसिटी की पुष्टि की।"),
+        ("6. Extreme", "nepali", "न्युरालिंकको ब्रेन-चिप इम्प्लान्टले पक्षाघात भएका बिरामीहरूमा न्युरोप्लास्टिसिटी पुष्टि गर्‍यो।"),
     ]
 
     s_rows = []
@@ -563,7 +667,34 @@ def render_vocab_selection_notes(data: dict) -> str:
     return "\n".join(lines)
 
 
-def render_tables_markdown(data: dict) -> str:
+def render_token_estimate_markdown(token_estimates: dict) -> str:
+    """Render the live per-provenance token estimate as its own markdown section."""
+    lines = [
+        "## Token Estimate by Provenance",
+        "",
+        f"Real, live-measured estimate (not hardcoded) at the chosen vocab size, |V|={CHOSEN_VOCAB_SIZE:,}. "
+        f"Sample fertility is measured on up to {PROVENANCE_SAMPLE_CAP:,} cleaned documents per provenance, "
+        "then multiplied by that provenance's actual kept-word count from pipeline_stats.json.",
+        "",
+        "| Language | Provenance | Sample Docs | Sample Fertility | Kept Words | Est. Tokens | Token Share |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    for lang in LANGS:
+        est = token_estimates[lang]
+        total = est["total_tokens"]
+        for prov in ("manual", "downloaded"):
+            p = est[prov]
+            share = p["est_tokens"] / total if total else 0.0
+            lines.append(
+                f"| {lang.capitalize()} | {prov} | {p['sample_docs']:,} | {p['sample_fertility']:.4f} | "
+                f"{p['real_words_kept']:,} | {p['est_tokens']:,.0f} | {share:.1%} |"
+            )
+        lines.append(f"| **{lang.capitalize()}** | **TOTAL** | | | | **{total:,.0f}** | **100.0%** |")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def render_tables_markdown(data: dict, token_estimates: dict) -> str:
     lines = ["# Phase 1 Tables", "", "Generated by `scripts/processing/phase1_figs.py` from live data -- reference material for writing report/phase1/report.tex, not itself the report.", ""]
 
     lines.append("## Summary")
@@ -596,6 +727,8 @@ def render_tables_markdown(data: dict) -> str:
         )
     lines.append("")
     lines.append(render_vocab_selection_notes(data))
+    lines.append("")
+    lines.append(render_token_estimate_markdown(token_estimates))
     lines.append("")
 
     for lang in LANGS:
@@ -689,12 +822,16 @@ def main() -> None:
         val_path = repo_root / lang / "data" / "processed" / "val" / "val.jsonl"
         held_out[lang] = load_held_out_texts(val_path, 8000)
 
+    print(f"Computing live per-provenance token estimates at |V|={CHOSEN_VOCAB_SIZE:,} (this samples real records, takes a while)...")
+    token_estimates = compute_provenance_token_estimates(repo_root, data)
+
     print("Generating core figures...")
     fig_word_target_and_manual_fraction(data, out_dir)
-    fig_token_distribution_provenance(repo_root, out_dir)
+    fig_token_distribution_provenance(token_estimates, out_dir)
     fig_filter_funnel(data, out_dir)
     fig_dedup_outcomes(data, out_dir)
     fig_vocab_sweep(data, out_dir)
+    fig_vocab_cost_benefit(data, out_dir)
 
     print("Generating statistical and linguistic figures...")
     fig_zipf_and_length_distributions(models, held_out, out_dir)
@@ -705,7 +842,7 @@ def main() -> None:
 
     print("Rendering tables.md...")
     tables_path = out_dir / "tables.md"
-    tables_path.write_text(render_tables_markdown(data), encoding="utf-8")
+    tables_path.write_text(render_tables_markdown(data, token_estimates), encoding="utf-8")
 
     written = sorted(p.name for p in out_dir.iterdir() if p.is_file())
     print(f"\nWrote {len(written)} file(s) to {out_dir}:")

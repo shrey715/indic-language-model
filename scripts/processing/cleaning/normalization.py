@@ -14,9 +14,7 @@ digit canonicalization in the one order that's actually correct, rather than
 leaving call sites to get it wrong: html.unescape() must run before the
 digit-translate step, since a numeric entity like "&#2361;" is a literal
 ASCII-digit sequence until it's decoded -- translating digits first would
-mangle the entity's digits before html.unescape() ever sees them (confirmed
-by a real regression: an earlier version did this in the wrong order and
-broke entity decoding for every numeric entity).
+mangle the entity's digits before html.unescape() ever sees them.
 
 Usage:
     from scripts.processing.cleaning.normalization import normalize_unicode_and_digits

@@ -1,56 +1,36 @@
 """
 language_id.py (scripts.processing.cleaning)
 
-Purpose: Document-level language identification -- the check quality_filters.py's
-own module docstring originally noted as *not* wired in (network throttling
-made the model download impractical at the time; no longer true on gnode050,
-confirmed by this file's model downloading in ~1 second). Every other check
-in this package is script-based (Devanagari ratio) or shape-based (list-like,
-repeated tokens), none of which can tell Hindi and Nepali apart -- both are
-written in the same Devanagari script, so a document that is fluently,
-grammatically Hindi passes every one of those checks unchanged. This module
-is the one check in the pipeline that actually looks at *which* language a
-document is written in, not just whether it looks like prose in some
-Devanagari-script language.
+Purpose: Document-level language identification -- the one check in this
+package that looks at *which* language a document is written in, not just
+whether it looks like prose in some Devanagari-script language. Every other
+check here is script-based (Devanagari ratio) or shape-based (list-like,
+repeated tokens), none of which can tell Hindi and Nepali apart, since both
+are written in the same script and a fluently grammatical Hindi document
+passes every one of those checks unchanged.
 
-Model: Facebook's fastText lid.176.ftz (176-language compressed
-identifier, ~938KB, includes "hi" and "ne" as distinct classes -- not a
-model trained in-house, since building a reliable LID model from scratch
-would need exactly the kind of large labeled multi-language corpus this
-project doesn't have). Downloaded on first use to models/lid.176.ftz
-(repo-root-relative; that path is a symlink to /ssd_scratch, matching every
-other large-file convention in this project -- see .venv at repo root).
+Model: Facebook's fastText lid.176.ftz (176-language compressed identifier,
+~938KB, includes "hi" and "ne" as distinct classes) rather than an in-house
+model, since a reliable from-scratch LID model would need a large labeled
+multi-language corpus this project doesn't have. Downloaded on first use to
+models/lid.176.ftz (symlinked to /ssd_scratch, matching this project's
+other large-file convention).
 
-NumPy 2.x workaround: fastText 0.9.3's Python wrapper (Model.predict, in the
-installed package's FastText.py) calls `np.array(probs, copy=False)`
-internally, which raises `ValueError: Unable to avoid copy while creating an
-array as requested` under NumPy 2.x's changed copy-on-cast semantics (NumPy
-<2 treated copy=False as "copy only if needed"; NumPy >=2 raises instead of
-silently copying). Confirmed by reading the installed wrapper source, not
-guessed. Rather than pinning NumPy down a major version project-wide for one
-dependency's unfixed bug, predict_language() below calls the underlying C++
-binding directly (`model.f.predict(...)`), which returns plain Python
-(probability, label) tuples with no NumPy involved at all.
+NumPy 2.x workaround: fastText 0.9.3's Python wrapper (Model.predict) calls
+`np.array(probs, copy=False)` internally, which raises under NumPy 2.x's
+changed copy-on-cast semantics. Rather than pinning NumPy down a major
+version for one dependency, predict_language() below calls the underlying
+C++ binding directly (`model.f.predict(...)`), which returns plain Python
+tuples with no NumPy involved.
 
-Calibration (2026-08-16, see report/phase1 notes): scored full cleaned
-documents (post quality_filters.clean_record, same granularity this module
-runs at) rather than short hand-picked snippets, since an earlier snippet-
-level test gave misleading results. Nepali Wikipedia (n=300): 97.3%
-predicted "ne" correctly; all 8 misclassifications were predicted "hi" at
-confidence 0.410-0.654 -- short, formulaic geography/technical stub articles
-(e.g. Comoros, Eritrea, Albania, Unicode) whose templated structure overlaps
-heavily with Hindi Wikipedia's equivalent stubs, not genuine language leaks.
-Hindi Wikipedia (n=300): 100% correct, zero predictions below 0.7
-confidence. A real leak-detection test (300 genuine Hindi Wikipedia
-documents scored against an "is this Nepali" check) caught 100% of them at
-the same threshold. A full-corpus scan of 2,000 Nepali manual-source
-documents (news, archive.org, government PDFs, Wikipedia) at this threshold
-flagged only 2, both garbled OCR gibberish from nrb_nepal misclassified as
-Marathi, not a language leak. DEFAULT_REJECT_CONFIDENCE=0.70 sits just above
-every observed Nepali false positive and below where genuine leaks and OCR
-noise score, so it rejects confident wrong-language predictions without
-punishing short, legitimately-Nepali stub articles for reading similarly to
-their Hindi counterparts.
+Calibration: scored full cleaned documents (post quality_filters.clean_record)
+rather than short snippets, since snippet-level scoring gave misleading
+results. DEFAULT_REJECT_CONFIDENCE=0.70 sits just above the highest
+confidence observed for legitimate same-script false positives (short,
+formulaic Nepali stub articles that read similarly to their Hindi
+counterparts) and below where genuine language leaks and OCR noise score,
+so it rejects confident wrong-language predictions without punishing short
+legitimate documents.
 
 Usage:
     from scripts.processing.cleaning.language_id import is_wrong_language

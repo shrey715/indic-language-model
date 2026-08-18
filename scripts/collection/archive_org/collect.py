@@ -8,27 +8,20 @@ Devanagari-ratio filter every other manual source uses, and writes to the
 manual-corpus JSONL shape (<lang>/data/raw/manual/archive_org_dli_<lang>.jsonl).
 
 Compliance: archive.org's robots.txt is fully open (`User-agent: *` /
-`Disallow: /control/` / `Disallow: /report/` only -- confirmed live,
-2026-08-16), so this doesn't need per-run RobotsChecker gating the way
-government/news sources do; a fixed one-time confirmation plus a polite
-crawl delay is sufficient. Still identifies with the project's standard
-research User-Agent and rate-limits requests (metadata + text fetch = 2
-requests per item; a full 45k-item Hindi scan is a lot of requests, so the
-delay matters for being a good citizen, not just formally allowed).
+`Disallow: /control/` / `Disallow: /report/` only), so this doesn't need
+per-run RobotsChecker gating the way government/news sources do. Still
+identifies with the project's standard research User-Agent and rate-limits
+requests (metadata + text fetch = 2 requests per item), since a full item
+scan is a lot of requests.
 
-Text source: each DLI item's "<basename>_djvu.xml" file -- a per-page OCR
+Text source: each DLI item's "<basename>_djvu.xml" file, a per-page OCR
 export (one <OBJECT> element per page, nested down to individual <WORD>
-elements) -- not the sibling "_djvu.txt" plain-text file, which was
-confirmed to carry no page-boundary markers at all (checked directly
-against a real item: zero form-feed characters, one continuous text
-stream). Per-page granularity matters here specifically because whole-book
-perplexity scoring (scripts/processing/perplexity/filter.py) means a book
-with badly garbled OCR on its title/stamp pages gets rejected in its
-entirety even when hundreds of pages of genuinely fluent body text follow;
-scoring one page at a time lets the bad pages get rejected on their own
-instead of taking the whole book down with them (see search.py's module
-docstring for how "genuine DLI" was verified, and why the naive
-language-tag search across all of archive.org would have pulled in spam).
+elements), not the sibling "_djvu.txt" plain-text file, which carries no
+page-boundary markers. Per-page granularity matters because whole-book
+perplexity scoring (scripts/processing/perplexity/filter.py) would
+otherwise reject an entire book over badly garbled OCR on a few title/stamp
+pages even when hundreds of pages of fluent body text follow; scoring one
+page at a time lets the bad pages get rejected on their own.
 
 Usage:
     uv run scripts/collection/archive_org/collect.py --lang hindi --limit 50 --dry-run
@@ -143,14 +136,13 @@ def find_ocr_filename(metadata: Dict[str, Any]) -> Optional[str]:
 def extract_pages(xml_content: str) -> List[str]:
     """
     Purpose: Parse one item's DjVu XML OCR export into per-page raw text.
-        Schema (confirmed against a real item, 2026-08-17): <DjVuXML><BODY>
-        contains one <OBJECT> element per page; each nests down through
-        <PAGECOLUMN>/<REGION>/<PARAGRAPH>/<LINE> to individual <WORD>
-        elements holding one OCR'd word each (plus an x-confidence
-        attribute per word, unused here but available if word-level
-        filtering is ever worth adding). Malformed XML (truncated download,
-        a non-OCR item) yields an empty list rather than raising, since a
-        single bad item shouldn't abort the whole collection run.
+        Schema: <DjVuXML><BODY> contains one <OBJECT> element per page; each
+        nests down through <PAGECOLUMN>/<REGION>/<PARAGRAPH>/<LINE> to
+        individual <WORD> elements holding one OCR'd word each (plus an
+        x-confidence attribute per word, unused here but available if
+        word-level filtering is ever worth adding). Malformed XML (truncated
+        download, a non-OCR item) yields an empty list rather than raising,
+        since a single bad item shouldn't abort the whole collection run.
     Parameters:
         xml_content: Raw text of a "_djvu.xml" file.
     Return: List of one raw text string per page, in document order, words
@@ -346,17 +338,9 @@ def run(lang: str, repo_root: Path, mode: str, limit: Optional[int], dry_run: bo
                     logger.info(f"[{lang.upper()}] Accepted {books_accepted}: {identifier} ({len(records)} page(s), {book_words:,} words) -- {records[0].document_title[:60]}")
 
             # Flush the output file and save the checkpoint together after
-            # every batch (not just periodically) -- a 6-hour SLURM wall-
-            # clock limit means this process can be killed at any moment
-            # with no warning, and a batch is only MAX_WORKERS items, so
-            # this is cheap insurance: at most MAX_WORKERS books need
-            # re-fetching on resume, not however many accumulated since the
-            # last periodic checkpoint. An earlier version saved state only
-            # every 200 *seen* items -- confirmed on a real run that this
-            # left 118 already-downloaded books completely uncheckpointed
-            # (zero saves had fired yet), which would have silently
-            # re-fetched all of them from scratch had the session been
-            # killed at that point.
+            # every batch, not just periodically -- this process can be
+            # killed at any moment, and a batch is only MAX_WORKERS items,
+            # so this bounds re-fetch work on resume to a handful of books.
             out_f.flush()
             state.save()
             if seen % 200 < MAX_WORKERS:

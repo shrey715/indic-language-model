@@ -10,38 +10,29 @@ Two search strategies, for two different reliability profiles:
 
 search_dli_identifiers -- restricted to the genuine Digital Library of India
 namespace ("in.ernet.dli.*" identifier prefix). archive.org also has a
-"collection:digitallibraryindia" *tag*, but that tag is polluted with
-unrelated community uploads (verified directly: sampling it returned
-personal photo albums and audio recordings, mostly tagged language:san, not
-scanned Hindi books) -- collection tags on archive.org are user-editable and
-not curated. The genuine DLI corpus (scanned by the actual India-government-
-backed Digital Library of India project, originally hosted at dli.ernet.in)
-uses the "in.ernet.dli.*" identifier prefix specifically, which is not
-user-assignable. Confirmed on real items (e.g. in.ernet.dli.2015.345842,
-"Vidhyapati Thakur") -- a genuine 527KB OCR text file, real Devanagari
-prose: 45,735 Hindi items, only 12 Nepali (DLI is India-government-run, so
-near-zero Nepali content is expected, not a bug).
+"collection:digitallibraryindia" *tag*, but tags are user-editable and not
+curated, and that one is polluted with unrelated community uploads. The
+genuine DLI corpus (scanned by the government-backed Digital Library of
+India project, originally hosted at dli.ernet.in) uses the
+"in.ernet.dli.*" identifier prefix specifically, which is not
+user-assignable.
 
 search_broad_identifiers -- archive-wide, not namespace-restricted. Only
-useful where DLI coverage is negligible (i.e. Nepali): naive
-"language:(Hindi)" search terms mismatched wildly against reality --
-"mediatype:texts AND language:(Hindi)" archive-wide returns ~676K results,
-but sampling the actual top results showed spam-pattern identifiers (random
-alphanumeric strings) with zero text files -- Internet Archive allows open
-uploads, and enough Hindi search visibility exists to attract bad-faith
-uploads. The Nepali equivalent ("language:nep", 1,627 items) was sampled and
-found to be genuine small-scale community content instead (real booklets,
-magazines, school materials with real titles) -- a rarer language attracts
-far less spam. Even so, this is a broad, uncurated pool: unlike
-search_dli_identifiers, callers MUST apply full post-fetch quality filtering
-(word count, Devanagari ratio) rather than trusting the language tag alone.
+useful where DLI coverage is negligible (i.e. Nepali): a naive
+"mediatype:texts AND language:(Hindi)" search returns mostly
+spam-pattern identifiers with no real text files, since Internet Archive
+allows open uploads. The Nepali equivalent is a much smaller, genuine
+small-scale community pool (booklets, magazines, school materials) --
+a rarer language attracts far less spam. Even so, this is a broad,
+uncurated pool: unlike search_dli_identifiers, callers must apply full
+post-fetch quality filtering (word count, Devanagari ratio) rather than
+trusting the language tag alone.
 
 Deep pagination: archive.org's advancedsearch.php JSON endpoint caps
-start+rows pagination at a 10,000-result depth limit (confirmed: requesting
-start=10000 returns a DEEP_PAGING error). The Scraping API
+start+rows pagination at a 10,000-result depth limit. The Scraping API
 (services/search/v1/scrape) uses cursor-based pagination instead, with no
-such cap -- required here since Hindi's DLI query alone has 45,735 matching
-items, well past the depth limit.
+such cap -- required here since Hindi's DLI query alone has tens of
+thousands of matching items.
 
 Usage:
     from scripts.collection.archive_org.search import search_dli_identifiers, search_broad_identifiers
@@ -61,8 +52,7 @@ REQUEST_TIMEOUT = 30
 SCRAPE_PAGE_SIZE = 1000  # API minimum is 100; larger pages mean fewer round trips for a 45k-item scan
 
 # Internet Archive language codes (3-letter, MARC-ish) for the languages
-# this project cares about -- confirmed against real query results, not
-# assumed (see module docstring).
+# this project cares about.
 LANG_TO_ARCHIVE_CODE = {"hindi": "hin", "nepali": "nep"}
 
 

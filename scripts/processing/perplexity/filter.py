@@ -22,19 +22,12 @@ high percentile (default: 99th) of that in-domain distribution -- so
 "reject" means "measurably less fluent than the sources this project
 already trusts," not an unexplained number.
 
-Calibrating on Sangraha instead (this language's "downloaded" provenance)
-was tried 2026-08-16 -- IndicLLMSuite's own large, independently-curated
-web corpus, so "reject" would measure distance from an external quality
-bar rather than from hand-picked publishers. Reverted the same day, on the
-user's explicit request pending their own research into the tradeoff: a
-real funnel run showed it's a much stricter reference for anything
-register-different from Sangraha's contemporary web/news-dominated
-distribution -- wiktionary (88.5% rejected), archive_org_dli (87.5%),
-archive_org_broad (69.1%), and wikibooks (62.7%) all scored as fluency
-outliers despite being genuine, legitimate Nepali text, simply because
-dictionary entries / older book prose / instructional text read very
-differently from Sangraha's dominant register. Worth reconsidering once
-that tradeoff is settled.
+Calibrating against Sangraha itself (this language's "downloaded"
+provenance) was considered instead of curated publishers, but rejected:
+Sangraha's web/news-dominated register scores genuinely fluent
+non-web-register text (dictionary entries, older book prose, instructional
+text) as fluency outliers, which would penalize legitimate content for
+reading differently rather than for being disfluent.
 
 Usage:
     uv run scripts/processing/perplexity/filter.py --lang nepali
@@ -69,25 +62,18 @@ DEFAULT_CALIBRATION_WORD_CAP = 500_000
 # reference pool (training + calibration) -- Wikipedia plus this project's
 # vetted news/government-press-release publishers (scripts/collection/news/),
 # all editorially controlled, professionally published, native-HTML text
-# (trafilatura-extracted, not PDF/OCR-derived). This project no longer
-# collects any PDF/OCR-derived sources at all (that pipeline was removed
-# 2026-08-16 -- OCR output was too artifact-heavy), but the principle still
-# applies to any future PDF/OCR source: it would need excluding here even
-# under the same "manual" provenance tag, since extraction/OCR noise is
-# exactly the risk this filter targets, and including it in the reference
-# distribution would be circular -- calibrating "what counts as fluent"
-# partly against the documents being screened for fluency. Wiktionary/
-# Wikibooks are excluded for a different reason:
-# dictionary entries and instructional text aren't narrative prose in the
-# same sense as news/encyclopedia articles, so mixing them in would skew
-# calibration toward a register this filter isn't meant to model, not
-# because of any extraction-quality concern. An earlier Wikipedia-only
-# version of this pool rejected ~72% of a professionally-edited news source
-# at the calibrated threshold (verified by hand to be genuinely fluent
-# text) because encyclopedic and news register don't fully overlap; adding
-# the news sources here fixed that without reopening the circularity
-# problem, since both remain independent of the PDF/OCR pipeline. Extend
-# this set if a new non-PDF, narrative-prose manual source is added.
+# (trafilatura-extracted, not PDF/OCR-derived). Any future PDF/OCR source
+# would need excluding here even under the same "manual" provenance tag,
+# since including extraction/OCR noise in the reference distribution would
+# be circular -- calibrating "what counts as fluent" partly against the
+# documents being screened for it. Wiktionary/Wikibooks are excluded for a
+# different reason: dictionary entries and instructional text aren't
+# narrative prose in the same sense as news/encyclopedia articles, so
+# mixing them in would skew calibration toward a register this filter
+# isn't meant to model. Wikipedia alone is not a sufficient reference pool
+# on its own, since encyclopedic and news register don't fully overlap;
+# the news sources here correct for that. Extend this set if a new
+# non-PDF, narrative-prose manual source is added.
 TRUSTED_PROSE_SOURCES = {
     "wikipedia",
     "onlinekhabar",

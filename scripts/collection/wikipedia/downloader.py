@@ -9,12 +9,10 @@ independent of extraction/cleaning logic (wikitext_cleaner.py) and pipeline
 orchestration (extract.py).
 
 Design notes:
-    - dumps.wikimedia.org actively 429s concurrent Range requests (confirmed
-      by testing: 8 parallel connections triggered "429 Too Many Requests" on
-      nearly every segment). The dumps.wikimedia.your.org mirror is meant for
-      bulk/parallel access and tolerated 8 concurrent Range requests fine, so
-      it's tried first via MIRROR_BASES; the primary is kept as a fallback
-      for single-connection use.
+    - dumps.wikimedia.org actively 429s concurrent Range requests. The
+      dumps.wikimedia.your.org mirror is meant for bulk/parallel access and
+      tolerates concurrent Range requests fine, so it's tried first via
+      MIRROR_BASES; the primary is kept as a fallback for single-connection use.
     - download_dump() splits the file into parallel Range-request segments
       written via os.pwrite into a preallocated file, with per-segment
       progress persisted to a sidecar file so an interrupted download
@@ -58,7 +56,7 @@ MIRROR_BASES = [
 # Wikimedia sister project, not just Wikipedia itself -- extract.py's
 # process_language() takes a project parameter for exactly this reason.
 # Wikimedia's own dump-path convention is "{lang}{project}", e.g.
-# "newiktionary" for Nepali Wiktionary (confirmed reachable 2026-08-16).
+# "newiktionary" for Nepali Wiktionary.
 WIKI_DUMP_PATHS = {
     ("hindi", "wikipedia"): "hiwiki/latest/hiwiki-latest-pages-articles.xml.bz2",
     ("nepali", "wikipedia"): "newiki/latest/newiki-latest-pages-articles.xml.bz2",

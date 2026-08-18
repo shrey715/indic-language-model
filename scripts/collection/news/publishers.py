@@ -9,37 +9,21 @@ discovery/fetch/extract logic that consumes it.
 
 Compliance: reuses scripts.collection.common.compliance's RobotsChecker and
 AI_TRAINING_BOT_TOKENS -- same policy, checked live on every run, not
-cached. Verified directly against real robots.txt files, not assumed
-(2026-08-15): Navbharat Times declares "User-agent: meta-externalagent" /
-"Disallow:/" -- a blanket block of a named AI-training bot -- and is
-excluded on that basis. LiveHindustan declares "User-agent: Google-Extended"
-/ "Allow: /" (explicitly allowed, not blocked) and passes. ABP Live Hindi,
-OnlineKhabar, and Setopati all have clean wildcard-only robots.txt with no
-AI-bot-specific rules at all. Ratopati is not configured here --
-docs/directive_phase1.md flags its pagination discovery as unconfirmed, and
-was not re-verified in this pass; a reasonable next addition once resolved.
+cached. Navbharat Times is excluded: its robots.txt blocks the
+meta-externalagent AI-training bot. LiveHindustan explicitly allows
+Google-Extended. ABP Live Hindi, OnlineKhabar, and Setopati have no
+AI-bot-specific robots.txt rules. Ratopati is not configured here; its
+pagination discovery is unconfirmed.
 
-ekantipur and annapurnapost (2026-08-16) are a different case worth flagging
-explicitly: their robots.txt carries a "Content-Signal" preamble (a newer,
-Cloudflare-originated convention citing EU DSM Directive Article 4 TDM
-rights) explaining that an unset ai-train signal is neither a grant nor a
-block -- but *is* an explicit reservation of the right to restrict later,
-unlike a robots.txt that simply says nothing about AI use at all. Neither
-site's robots.txt sets an actual ai-train value (confirmed: no
-Content-Signal lines present at all, just the explanatory template) and
-neither has a traditional Disallow rule blocking collection. Included here
-on the user's explicit decision after this ambiguity was raised, not
-because the signal was read as a clear "yes."
+ekantipur and annapurnapost's robots.txt carries a "Content-Signal"
+preamble (a Cloudflare-originated convention citing EU DSM Directive
+Article 4 TDM rights) reserving the right to restrict AI use later,
+without currently setting an actual ai-train value or a Disallow rule.
+Included here on the user's explicit decision despite that ambiguity.
 
-Known configuration pitfall, hit and fixed during testing: "ABP Live Hindi"
-is NOT news.abplive.com -- that domain is ABP's English-language vertical
-(confirmed the hard way: a real test run against it produced 229
-rejections in a row, every single one at Devanagari ratio exactly 0.0,
-before the cause was traced back to the wrong domain rather than a crawl
-bug). The real Hindi site is www.abplive.com (title tag confirms: "Hindi
-News, हिंदी न्यूज़ ... ABP News Hindi"), which is what PUBLISHERS now points
-at. A reminder that a publisher name from an unverified source list is a
-claim, not a fact, until the actual page content is checked.
+Configuration note: "ABP Live Hindi" is www.abplive.com, not
+news.abplive.com (ABP's English-language vertical) -- confirmed via the
+site's title tag ("Hindi News, हिंदी न्यूज़ ... ABP News Hindi").
 
 Usage:
     from scripts.collection.news.publishers import PUBLISHERS, NewsPublisherConfig, ScrapeRecord
@@ -70,12 +54,9 @@ class NewsPublisherConfig:
     strip_ai_summary: bool = False
     categories_exclude: List[int] = field(default_factory=list)  # wp_rest_api mode only
     # True only for publishers whose robots.txt declares an explicit
-    # Crawl-delay directive (a real protocol requirement, not a courtesy
-    # default -- see scrape.py's MAX_FETCH_WORKERS docstring for why every
-    # other publisher here uses bounded concurrency instead of a per-request
-    # sleep). When True, scrape.py fetches this publisher single-threaded
-    # with an actual crawl_delay-second sleep between requests rather than
-    # the concurrent thread pool used elsewhere.
+    # Crawl-delay directive. When True, scrape.py fetches this publisher
+    # single-threaded with an actual crawl_delay-second sleep between
+    # requests instead of the concurrent thread pool used elsewhere.
     respect_explicit_crawl_delay: bool = False
 
 
@@ -85,14 +66,8 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="hindi",
         domain="www.prabhatkhabar.com",
         discovery_mode="sitemap",
-        # robots.txt (2026-08-16): standard WP-content disallows only, no
-        # AI-bot rules; article URLs (e.g. /state/bihar/patna/...) don't
-        # match the site's "/*-story.html$" disallow rule, confirmed
-        # against a real sitemap sample. Google News sitemap format (same
-        # shape as ekantipur/mofa.gov.np). No sitemap index/REST API found
-        # -- news-sitemap.xml alone (~700 URLs) is a rolling recent-content
-        # window, same historical-depth constraint as livehindustan/
-        # abplive_hindi below, not a deep archive like onlinekhabar's.
+        # Google News sitemap format; news-sitemap.xml is a rolling
+        # recent-content window, not a deep archive.
         seed_pages=["https://www.prabhatkhabar.com/news-sitemap.xml"],
         crawl_delay=2.0,
     ),
@@ -120,12 +95,9 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         api_base="https://www.onlinekhabar.com/wp-json/wp/v2/posts",
         crawl_delay=1.0,
         strip_ai_summary=True,
-        # Category 1 = "English" (confirmed via /wp-json/wp/v2/categories) --
-        # excluding it directly at discovery time, rather than relying only
-        # on the post-fetch Devanagari-ratio filter, since a real deep-
-        # pagination run showed an unfiltered feed spending the overwhelming
-        # majority of fetch+extract time on English posts (918 candidates
-        # processed for only 14 accepted before this fix).
+        # Category 1 = "English" -- excluded at discovery time rather than
+        # relying only on the post-fetch Devanagari-ratio filter, since an
+        # unfiltered feed spends most of its fetch+extract time on English posts.
         categories_exclude=[1],
     ),
     "setopati": NewsPublisherConfig(
@@ -133,17 +105,10 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="www.setopati.com",
         discovery_mode="category_pagination",
-        # Initial seed list (13 pages) was built from a stale/guessed
-        # category set and exhausted its available pagination quickly (a
-        # 2026-08-16 run finished at 6,463/8,697 candidates from those
-        # alone). The real homepage nav (fetched directly, not guessed)
-        # exposes a much larger set of actual content categories --
-        # politics, sports, social, global, opinion, and literature notably
-        # were missing entirely -- added below. Excluded: dashboard, login,
-        # our-team, subscribe, unicode-converter (utility pages, not
-        # content) and forex-rate/share-market (numeric rate tables, not
-        # prose -- bullion is kept since it was already validated to work
-        # in the original list).
+        # Category list sourced from the live homepage nav. Excludes
+        # dashboard/login/our-team/subscribe/unicode-converter (utility
+        # pages, not content) and forex-rate/share-market (numeric rate
+        # tables, not prose).
         seed_pages=[
             "https://www.setopati.com/cover-story",
             "https://www.setopati.com/special-story",
@@ -179,18 +144,12 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="www.ratopati.com",
         discovery_mode="category_pagination",
-        # robots.txt confirmed open but with an EXPLICIT Crawl-delay: 20
-        # (2026-08-16) -- unlike every other publisher here, this is a real
-        # protocol requirement, not a courtesy default, so
-        # respect_explicit_crawl_delay=True forces scrape.py to fetch this
-        # one single-threaded with an actual 20s sleep between requests
-        # rather than the concurrent thread pool used elsewhere. Article
-        # URLs are /story/{numeric_id}/{slug} -- a different shape than
-        # setopati's {slug}/{slug}/{numeric_id}, which is why
-        # ARTICLE_URL_PATTERN in discovery.py had to be widened to match
-        # both (docs/directive_phase1.md originally flagged this
-        # publisher's pagination discovery as unconfirmed; confirmed
-        # working here).
+        # robots.txt declares an explicit Crawl-delay: 20, a real protocol
+        # requirement, so respect_explicit_crawl_delay=True fetches this
+        # publisher single-threaded with an actual sleep between requests
+        # rather than the concurrent pool used elsewhere. Article URLs are
+        # /story/{id}/{slug}, a different shape than setopati's
+        # {slug}/{slug}/{id} -- ARTICLE_URL_PATTERN in discovery.py matches both.
         seed_pages=[
             "https://www.ratopati.com/category/news",
             "https://www.ratopati.com/category/politics",
@@ -212,10 +171,7 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="nagariknews.nagariknetwork.com",
         discovery_mode="sitemap",
-        # robots.txt confirmed open (2026-08-16): "User-agent: * / Disallow:"
-        # (blank Disallow = fully open), no AI-bot-specific rules. Standard
-        # sitemap index with monthly + numbered sub-sitemaps -- same shape
-        # discover_via_sitemap already handles for livehindustan/abplive_hindi.
+        # Standard sitemap index with monthly + numbered sub-sitemaps.
         seed_pages=["https://nagariknews.nagariknetwork.com/sitemap.xml"],
         crawl_delay=2.0,
     ),
@@ -224,24 +180,14 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="ekantipur.com",
         discovery_mode="sitemap",
-        # /sitemap.xml itself is an HTML page on this site, not machine-
-        # readable -- the real sitemap index lives at /sitemap_index (no
-        # .xml extension), discovered via the <link rel="sitemap"> tag in
-        # that HTML page's <head>. Its children are a mix of one
-        # /sitemap_index/category sitemap (site navigation/listing pages,
-        # not articles -- harmless noise discover_via_sitemap can't
-        # distinguish from real content without over-fitting to this one
-        # publisher, and downstream fetch_and_validate_article rejects
-        # non-article pages the normal way) and ~500 dated
-        # /sitemap_index/newsdetail/N sitemaps, apparently one per
-        # day-ish batch (confirmed: newsdetail/1 was all 2026-08-16
-        # articles). Google News sitemap extension
-        # (<news:publication_date>), not <lastmod> -- see discovery.py's
-        # date_tag fallback.
-        # robots.txt (2026-08-16): explanatory Content-Signal preamble only
-        # -- no User-agent/Disallow lines and no ai-train value actually
-        # set (see this file's compliance note above and the user's
-        # explicit go-ahead despite the ambiguity that preamble raises).
+        # /sitemap.xml is an HTML page here, not machine-readable -- the
+        # real sitemap index is at /sitemap_index, discovered via the
+        # <link rel="sitemap"> tag in that page's <head>. Children include
+        # a category-listing sitemap (non-article pages, rejected normally
+        # downstream by fetch_and_validate_article) and dated
+        # /sitemap_index/newsdetail/N sitemaps. Uses the Google News
+        # sitemap extension (<news:publication_date>), not <lastmod> --
+        # see discovery.py's date_tag fallback.
         seed_pages=["https://ekantipur.com/sitemap_index"],
         crawl_delay=2.0,
     ),
@@ -250,15 +196,11 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="www.annapurnapost.com",
         discovery_mode="sitemap",
-        # /sitemap.xml is a real sitemapindex, but its ~1,264 children are
-        # paginated as "sitemap-news.xml?p=N" -- a query string after the
-        # .xml extension, which discover_via_sitemap's old endswith(".xml")
-        # check would have misclassified as a leaf URL instead of
-        # recursing into it (fixed to key off the <sitemap>/<url> tag name
-        # instead, per discovery.py). Page 1 (and the unparameterized base
-        # URL) hold the newest articles by descending numeric ID.
-        # robots.txt (2026-08-16): same Content-Signal preamble as
-        # ekantipur, same caveat.
+        # /sitemap.xml is a sitemapindex whose children are paginated as
+        # "sitemap-news.xml?p=N" -- a query string after the .xml
+        # extension, so discover_via_sitemap keys off the <sitemap>/<url>
+        # tag name rather than an endswith(".xml") check. Page 1 (and the
+        # unparameterized base URL) hold the newest articles.
         seed_pages=["https://www.annapurnapost.com/sitemap.xml"],
         crawl_delay=2.0,
     ),
@@ -267,13 +209,9 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="mofa.gov.np",
         discovery_mode="sitemap",
-        # Same sitemap-index-with-query-string-paginated-children shape as
-        # annapurnapost (see discover_via_sitemap's tag-name-based fix) --
-        # only 10 pages total (small site, ~500 candidate URLs), formal
-        # diplomatic/administrative-register press releases and monthly
-        # reports, native HTML (trafilatura extraction, no PDF/OCR needed).
-        # robots.txt (2026-08-16) declares an explicit "Crawl-delay: 10" --
-        # a real protocol requirement, same treatment as ratopati.
+        # Same query-string-paginated sitemap shape as annapurnapost.
+        # Formal diplomatic press releases and monthly reports, native
+        # HTML. robots.txt declares an explicit Crawl-delay: 10.
         seed_pages=["https://mofa.gov.np/sitemap.xml"],
         crawl_delay=10.0,
         respect_explicit_crawl_delay=True,
@@ -283,13 +221,9 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         language="nepali",
         domain="mohfs.gov.np",
         discovery_mode="sitemap",
-        # mohp.gov.np (Ministry of Health and Population) redirects here --
-        # Ministry of Health and Family Services runs the same government
-        # CMS/sitemap shape as mofa.gov.np (sitemap-news.xml?p=N, /content/
-        # {id}/{slug}/ article URLs), so domain is mohfs.gov.np, not the
-        # mohp.gov.np URL originally checked. Only 3 sitemap pages (small
-        # site). robots.txt (2026-08-16) declares an explicit
-        # "Crawl-delay: 10", same as mofa_nepal.
+        # mohp.gov.np (Ministry of Health and Population) redirects to
+        # mohfs.gov.np, which runs the same government CMS/sitemap shape
+        # as mofa.gov.np. robots.txt declares Crawl-delay: 10.
         seed_pages=["https://mohfs.gov.np/sitemap.xml"],
         crawl_delay=10.0,
         respect_explicit_crawl_delay=True,
@@ -301,16 +235,10 @@ PUBLISHERS: Dict[str, NewsPublisherConfig] = {
         discovery_mode="wp_rest_api",
         api_base="https://khabarhub.com/wp-json/wp/v2/posts",
         crawl_delay=1.0,
-        # robots.txt confirmed open (2026-08-16): only /wp-admin/ disallowed,
-        # no AI-bot-specific rules. WP REST API confirmed working and large
-        # -- 259,955 posts total (x-wp-total header, full archive, no date
-        # floor -- see scrape.py's PUBLISHED_AFTER), comparable in scale to
-        # onlinekhabar's 461,833. No obvious English-language category found
-        # in /wp-json/wp/v2/categories (unlike onlinekhabar's category 1),
-        # so no categories_exclude is set here; the post-fetch
-        # Devanagari-ratio filter is the only script-purity backstop, same
-        # as every wp_rest_api publisher without a confirmed
-        # foreign-language category.
+        # No English-language category found in /wp-json/wp/v2/categories
+        # (unlike onlinekhabar's category 1), so no categories_exclude is
+        # set; the post-fetch Devanagari-ratio filter is the only
+        # script-purity backstop.
     ),
 }
 
