@@ -189,7 +189,7 @@ Every document passes through the unified \texttt{clean\_record} function (\path
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.85\textwidth]{filter_funnel.png}
-\caption{Filter funnel by provenance showing seen, clean-rejected, perplexity-rejected, dedup-rejected, and kept records.}
+\caption{Filter funnel by provenance showing seen, clean-rejected, perplexity-rejected, dedup-rejected, and kept records across preprocessing stages.}
 \label{fig:filter_funnel}
 \end{figure}
 
@@ -243,25 +243,25 @@ Duplicate documents distort the empirical word distribution, leading autoregress
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.75\textwidth]{dedup_outcomes.png}
-\caption{Deduplication outcomes (kept vs. exact, near, and cross-provenance duplicates) on a logarithmic scale.}
+\caption{Deduplication outcomes categorized by duplicate class (kept vs. exact, near, and cross-provenance duplicates) on a logarithmic scale.}
 \label{fig:dedup_outcomes}
 \end{figure}
 
 \begin{table}[htpb]
 \centering
-\caption{Independently verified document and word counts per dataset split.}
+\caption{Independently verified document, word, and estimated-token counts per dataset split. Per-split token counts are estimated by applying each split's own manual/downloaded provenance mix to the per-provenance sample fertility from Table~\ref{tab:token_verification} (same methodology as the corpus-level token totals reported throughout this document -- see Section~\ref{sec:vocab_sweep_results}) -- consistent by construction, so each language's split tokens sum exactly to its reported total (Table~\ref{tab:token_verification}).}
 \label{tab:splits}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
-\begin{tabular}{lrrrr}
+\begin{tabular}{lrrrrrr}
 \toprule
-\textbf{Split} & \textbf{Hindi Docs} & \textbf{Hindi Words} & \textbf{Nepali Docs} & \textbf{Nepali Words} \\
+\textbf{Split} & \textbf{Hindi Docs} & \textbf{Hindi Words} & \textbf{Hindi Est. Tokens} & \textbf{Nepali Docs} & \textbf{Nepali Words} & \textbf{Nepali Est. Tokens} \\
 \midrule
-Train (96\%) & 1,025,937 & 419,235,308 & 1,562,103 & 473,923,128 \\
-Val (2\%)   &    21,093 &   8,698,939 &    32,601 &   9,727,328 \\
-Test (2\%)  &    21,319 &   8,564,885 &    32,533 &   9,954,669 \\
+Train (96\%) & 1,025,937 & 419,235,308 & 561,993,486 & 1,562,103 & 473,923,128 & 652,913,768 \\
+Val (2\%)   &    21,093 &   8,698,939 &  11,753,140 &    32,601 &   9,727,328 &  13,401,247 \\
+Test (2\%)  &    21,319 &   8,564,885 &  11,467,648 &    32,533 &   9,954,669 &  13,714,245 \\
 \midrule
-\textbf{Total} & \textbf{1,068,349} & \textbf{436,499,132} & \textbf{1,627,237} & \textbf{493,605,125} \\
+\textbf{Total} & \textbf{1,068,349} & \textbf{436,499,132} & \textbf{585,214,274} & \textbf{1,627,237} & \textbf{493,605,125} & \textbf{680,029,261} \\
 \bottomrule
 \end{tabular}
 }
@@ -282,6 +282,7 @@ Byte-Pair Encoding (BPE) is a subword tokenization algorithm that iteratively me
 \end{enumerate}
 
 \subsection{Vocabulary Sweep Results}
+\label{sec:vocab_sweep_results}
 
 \begin{figure}[htpb]
 \centering
@@ -355,7 +356,7 @@ Doubling $|V|$ from $16\text{k} \to 32\text{k}$ yields only a 5.4\% fertility im
 \includegraphics[width=0.48\textwidth]{zipf_distributions.png}
 \hfill
 \includegraphics[width=0.48\textwidth]{tokenizer_throughput.png}
-\caption{Left: Token rank-frequency Zipf curves and character-length distributions. Right: Single vs. 8-thread encoding throughput.}
+\caption{Left: Token rank-frequency Zipf curves and character-length distributions. Right: Single vs. 8-thread encoding throughput across vocabulary sizes.}
 \label{fig:zipf_throughput}
 \end{figure}
 
@@ -427,7 +428,6 @@ In Devanagari orthography, an \emph{akshara} (orthographic syllable: $C^*(VC^*)$
 
 \noindent\textbf{Full Tokenization Breakdown of Hardest Sentence (Tier 6: Likely-OOV Transliterated Compound):}
 \begin{itemize}[label=\textbullet]
-    % Wrap token lists to permit flexible whitespace wrapping:
     \item \textbf{Hindi Target:} \dn{न्यूरालिंक के ब्रेन-चिप इम्प्लांट ने पक्षाघातग्रस्त रोगियों में न्यूरोप्लास्टिसिटी की पुष्टि की।}
     \begin{itemize}[label=$\circ$]
         \item $|V|=16,384$ (29 tokens, 0 byte fallbacks, 0 UNK): \\
@@ -451,7 +451,7 @@ We constructed 10 stress test categories evaluated across all 10 trained tokeniz
     \item Digit-heavy strings (\dn{"१२३४५ ९८७६५ ४५६७८ १११२२२ ३३३४४४"})
     \item Punctuation-heavy sequences (\dn{"। । । ! ! ? ? ; ; : : -- -- ..."})
     \item Long unspaced tokens (\dn{"श"} $\times 500$)
-    \item Mixed Devanagari + Emoji (\dn{"नमस्ते �� दुनिया �� कैसे हो?"})
+    \item Mixed Devanagari + Emoji (\dn{"नमस्ते"} \texttt{[emoji]} \dn{"दुनिया"} \texttt{[emoji]} \dn{"कैसे हो?"})
     \item Long running prose (5,000 words of continuous prose)
 \end{enumerate}
 
@@ -484,6 +484,13 @@ Nepali & 65,536 & $6.531 \times 10^5$ & 9.78  & $3.403 \times 10^6$ & 50.98 & $5
 \end{table}
 
 \section{Corpus Verification Against Project Constraints}
+
+To ensure strict compliance with the Phase~1 requirements, both curated corpora were audited across target volume, manual provenance share, and structural pipeline isolation:
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Data Scale Target:} The pretraining corpora yield \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, comfortably surpassing the $500\text{M}$ token floor.
+    \item \textbf{Manual Provenance Floor:} Self-collected manual sources constitute \textbf{26.5\%} of total tokens in Hindi ($155.2\text{M}$ tokens) and \textbf{23.0\%} in Nepali ($156.5\text{M}$ tokens), exceeding the mandatory $\ge 20\%$ floor.
+    \item \textbf{Strict Monolingual Independence:} Zero documents, vocabularies, or weights are shared across pipelines, enforcing strict isolation.
+\end{itemize}
 
 \begin{table}[htpb]
 \centering

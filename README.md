@@ -42,11 +42,11 @@ There's no separate "finalize" step picking one file out -- which size this proj
 
 ## Corpus + perplexity filter
 
-The full raw and processed corpora (~35GB) are too large for git and live in a private Hugging Face repo instead. The perplexity filter's calibrated KenLM binary (~200MB/language, `scripts/processing/perplexity/export.py`'s output) also stays out of git for the same reason -- unlike the tokenizer, there's only one filter per language, no sweep to pick a small artifact from.
+The full raw and processed corpora (~35GB) are too large for git and live in a public Hugging Face repo instead. The perplexity filter's calibrated KenLM binary (~200MB/language, `scripts/processing/perplexity/export.py`'s output) also stays out of git for the same reason -- unlike the tokenizer, there's only one filter per language, no sweep to pick a small artifact from.
 
 **https://huggingface.co/shrey1211/lma-indic-models-shrey715**
 
-This repo is private -- request access if you need it.
+This repo is public and ungated -- open the link directly, no access request needed.
 
 ## Report
 
