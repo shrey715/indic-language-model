@@ -27,7 +27,7 @@
 }
 
 \title{\textbf{Phase 1 Report: Monolingual Corpus Collection, Preprocessing Pipeline, and SentencePiece BPE Tokenizer Construction for Hindi and Nepali}}
-\author{\textbf{Shreyas Deb} \\ Course: Language Models and Agents (CL3-410) --- Monsoon 2026 \\ Repository: \texttt{individual-project-shrey715}}
+\author{\textbf{Shreyas Deb} \\ Course: Language Models and Agents (CL3-410), Monsoon 2026 \\ Repository: \href{https://github.com/CL3-410/individual-project-shrey715}{https://github.com/CL3-410/individual-project-shrey715}}
 \date{\today}
 
 \begin{document}
@@ -35,21 +35,21 @@
 \maketitle
 
 \begin{abstract}
-This report details the data collection, rigorous multi-stage preprocessing, KenLM fluency filtering, MinHash deduplication, deterministic splitting, and from-scratch SentencePiece Byte-Pair Encoding (BPE) tokenizer training for two independent monolingual language models: \textbf{Model~H} (Hindi, high-resource) and \textbf{Model~L} (Nepali, low-resource). Both language pipelines are developed in strict structural isolation with zero shared vocabulary, dataset overlap, or weights. We demonstrate that after rigorous cleaning and fluency filtering, our pretraining datasets yield \textbf{585.2M tokens} for Hindi and \textbf{680.0M tokens} for Nepali, comfortably surpassing the 500M token requirement, with self-collected manual sources contributing \textbf{26.5\%} and \textbf{23.0\%} of total tokens respectively (passing the $\ge 20\%$ manual floor). Through an empirical five-point vocabulary sweep ($4\text{k}\text{--}65\text{k}$), we analyze fertility, character compression, subword entropy, single-token retention, akshara integrity, and parameter allocation against a $25\text{M}$-parameter Transformer budget, establishing $|V|=16,384$ as the optimal vocabulary size for both languages with \textbf{0.0000\% held-out UNK and byte-fallback rates}.
+This report covers everything I did for Phase 1: collecting the data, cleaning it through several stages, filtering it for fluency with KenLM, removing duplicates with MinHash, splitting it into train, validation, and test sets, and training a SentencePiece BPE tokenizer from scratch. I built two completely separate pipelines for this, one for Hindi (\textbf{Model~H}, the higher-resource language) and one for Nepali (\textbf{Model~L}, the lower-resource language), and made sure nothing is shared between them: not the data, not the vocabulary, not any weights. After all the cleaning and fluency filtering, the final corpora come out to \textbf{585.2M tokens} for Hindi and \textbf{680.0M tokens} for Nepali, which comfortably clears the 500M token requirement. Manually collected sources make up \textbf{26.5\%} of Hindi's tokens and \textbf{23.0\%} of Nepali's, so both languages pass the $\ge 20\%$ manual floor too. I then ran a vocabulary sweep across five sizes ($4\text{k}$ to $65\text{k}$) and looked at fertility, character compression, subword entropy, single-token retention, how well Devanagari syllables stay intact, and how much of the parameter budget each size would eat up in a $25\text{M}$-parameter model. Based on that, I settled on a vocabulary size of $|V|=16{,}384$ for both languages, which gives a held-out UNK rate and byte-fallback rate of exactly \textbf{0.0000\%}.
 \end{abstract}
 
 \section{Overview and Language Selection Rationale}
 
-The goal of this project is to construct two completely independent decoder-only Transformer language models ($\sim 25\text{M}$ parameters each) trained from scratch. In compliance with the project directives:
+The goal of this phase is to build the data and tokenizer foundation for two completely independent decoder-only Transformer language models, roughly $25\text{M}$ parameters each, trained from scratch. Here is how I picked the languages and set things up:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Model H (Higher-Resource):} \textbf{Hindi} (\texttt{hindi}), an Indo-Aryan language spoken by $>600$ million people, utilizing the Devanagari script.
-    \item \textbf{Model L (Lower-Resource):} \textbf{Nepali} (\texttt{nepali}), an Indo-Aryan language from the approved low-resource list, also written in Devanagari but featuring distinctive morphological agglutination, productive case clitics (e.g., \dn{-हरू, -लाई, -बाट, -को, -सँग}), and regional lexical divergence.
-    \item \textbf{Strict Independence:} Neither data, vocabulary, tokenizers, nor model weights are shared. Each language has its own crawl scripts, preprocessing parameters, KenLM language model filter, MinHash LSH index, deterministic splits, and SentencePiece BPE tokenizer.
+    \item \textbf{Model H (Higher-Resource):} \textbf{Hindi} (\texttt{hindi}) is the higher-resource language. It is an Indo-Aryan language spoken by over $600$ million people and written in the Devanagari script.
+    \item \textbf{Model L (Lower-Resource):} \textbf{Nepali} (\texttt{nepali}) is the lower-resource language, chosen from the approved low-resource list. It is also Indo-Aryan and also written in Devanagari, but it has noticeably more agglutinative morphology than Hindi, with productive case clitics such as \dn{-हरू, -लाई, -बाट, -को, -सँग}, plus more regional variation in vocabulary.
+    \item \textbf{Strict Independence:} Nothing is shared between the two pipelines. Not the data, not the vocabulary, not the tokenizer, not any weights. Each language gets its own crawl scripts, its own cleaning parameters, its own KenLM filter, its own MinHash index, its own splits, and its own SentencePiece tokenizer.
 \end{itemize}
 
 \begin{table}[htpb]
 \centering
-\caption{Executive scorecard of corpus scale, token yield, manual provenance share, and chosen vocabulary.}
+\caption{Quick summary of corpus size, token yield, manual data share, and the vocabulary size chosen for each language.}
 \label{tab:executive_summary}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -69,37 +69,37 @@ Nepali (Model L) & 493,605,125 & \textbf{680,029,261} & PASS ($\ge 500\text{M}$)
 \includegraphics[width=0.48\textwidth]{word_target_and_manual_fraction.png}
 \hfill
 \includegraphics[width=0.48\textwidth]{token_distribution_provenance.png}
-\caption{Left: Kept word counts and manual word share. Right: Final estimated token yield by provenance confirming both languages surpass the 500M token target at $|V|=16,384$.}
+\caption{Left: how many words survived cleaning, and what share came from manual sources. Right: the final estimated token counts by source, showing both languages clear the 500M target at $|V|=16{,}384$.}
 \label{fig:corpus_status}
 \end{figure}
 
 \section{Data Collection Methodology}
 
-Each corpus combines automated downloaded sources with self-collected manual sources to satisfy volume and provenance criteria.
+Each language's corpus is a mix of automated downloads and sources I collected myself, since the project needs both enough total volume and a minimum share of manually collected text.
 
 \subsection{Downloaded Corpus: AI4Bharat Sangraha}
-Automated collection via \path{scripts/collection/sangraha/download.py} pulls the \emph{verified} tier of AI4Bharat Sangraha:
+I used \path{scripts/collection/sangraha/download.py} to automatically pull the \emph{verified} tier of AI4Bharat's Sangraha dataset:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Verified Tier Exclusivity:} The synthetic (machine-translated) tier is excluded by design to prevent translation artifacts and synthetic hallucinations from corrupting the pretraining distribution.
-    \item \textbf{Web Sub-source Only:} Extraction is restricted to the \texttt{web} sub-source ($\sim 92\%$ of verified Sangraha). The \texttt{pdf} sub-source (unverified OCR dumps) was filtered out.
-    \item \textbf{Data Cutoff:} Hugging Face commit timestamps verify a pre-March 2025 cutoff, preventing benchmark contamination.
+    \item \textbf{Verified tier only:} I deliberately left out Sangraha's synthetic, machine-translated tier so translation artifacts and hallucinated text would not leak into the pretraining data.
+    \item \textbf{Web sub-source only:} I only pulled the \texttt{web} sub-source, which is about $92\%$ of the verified tier anyway. The \texttt{pdf} sub-source is unverified OCR output, so I filtered it out.
+    \item \textbf{Data cutoff:} Hugging Face's commit timestamps confirm everything predates March 2025, so there is no risk of benchmark contamination.
 \end{itemize}
 
 \subsection{Manual Corpus: Wikipedia XML Dumps}
-Full database dumps (\texttt{hiwiki}, \texttt{newiki}) were fetched via resumable HTTP Range-request downloaders (\texttt{downloader.py}) and processed through a custom wikitext parser (\texttt{wikitext\_cleaner.py}) that strips templates, infoboxes, media links, and tables into clean running prose. Wikipedia also serves as an anchor for KenLM perplexity calibration.
+I downloaded the full Hindi and Nepali Wikipedia XML dumps (\texttt{hiwiki}, \texttt{newiki}) using a resumable HTTP Range-request downloader (\texttt{downloader.py}), then ran them through a custom wikitext parser (\texttt{wikitext\_cleaner.py}) that strips out templates, infoboxes, media links, and tables and leaves clean running prose. Wikipedia also doubles as the anchor text I calibrate the KenLM perplexity filter against.
 
 \subsection{Manual Corpus: Custom News Crawlers}
-A production crawler (\path{scripts/collection/news/scrape.py}) was developed across 11 publishers:
+I built a crawler (\path{scripts/collection/news/scrape.py}) that covers 11 different news publishers.
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Discovery Engines:} Employs recursive sitemap index traversal, WordPress REST API extraction (\path{/wp-json/wp/v2/posts}), and multi-category pagination with \texttt{trafilatura} article extraction.
-    \item \textbf{Robots \& AI Compliance:} Live compliance checks via \texttt{compliance.py}: Navbharat Times was excluded due to an explicit \texttt{meta-externalagent} disallow; LiveHindustan was confirmed open with explicit \texttt{Google-Extended} permission; eKantipur and Annapurna Post EU DSM Article 4 preamble reservations were reviewed and confirmed non-blocking; Ratopati, MoFA Nepal, and MoHFS Nepal protocol \texttt{Crawl-delay: 10/20} rules were enforced via single-threaded rate limiters.
-    \item \textbf{Quality Fixes:} OnlineKhabar AI summary blocks were stripped prior to word scoring; ABP Live Hindi domain was corrected from the English subdomain (\texttt{news.abplive.com}) to the Hindi portal (\texttt{www.abplive.com}) after detecting zero-Devanagari rejections.
+    \item \textbf{Finding articles:} The crawler walks sitemap indexes recursively, pulls from the WordPress REST API (\path{/wp-json/wp/v2/posts}) where it is available, and paginates through multiple categories, using \texttt{trafilatura} to extract the actual article text.
+    \item \textbf{Robots.txt and AI-crawling compliance:} \texttt{compliance.py} checks this live for every publisher, not just once. Navbharat Times got excluded because its robots.txt explicitly disallows the \texttt{meta-externalagent} bot. LiveHindustan explicitly allows \texttt{Google-Extended}, so that one is fine. eKantipur and Annapurna Post both carry an EU DSM Article 4 reservation notice, which I reviewed and confirmed does not actually block crawling. Ratopati, MoFA Nepal, and MoHFS Nepal all specify a \texttt{Crawl-delay} (10 or 20 seconds), which I enforced with a single-threaded rate limiter for each.
+    \item \textbf{Quality fixes along the way:} OnlineKhabar prepends an AI-generated summary block to some articles, so I strip that out before scoring word counts. I also had ABP Live Hindi pointed at the wrong domain at first (\texttt{news.abplive.com}, which is the English site) until a run of zero-Devanagari rejections tipped me off, so I switched it to \texttt{www.abplive.com}, the actual Hindi portal.
 \end{itemize}
 
 \begin{table}[htpb]
 \centering
-\caption{Complete List of Data Sources for Hindi and Nepali}
+\caption{Complete list of data sources for Hindi and Nepali}
 \label{tab:data_sources}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -130,72 +130,72 @@ Nepali & KhabarHub & \texttt{khabarhub.com} & Manual & News platform scraped via
 \end{table}
 
 \subsection{Manual Corpus: Archive.org (DLI)}
-An OCR extraction pipeline for out-of-copyright scanned books from the Digital Library of India was constructed in \path{scripts/collection/archive_org/collect.py}. Although fully verified, historical OCR noise led to its deliberate exclusion from the final training set.
+I also built an OCR extraction pipeline (\path{scripts/collection/archive_org/collect.py}) for out-of-copyright scanned books from the Digital Library of India. It is fully built and tested, but I decided not to include its output in the final training set, since the OCR noise from old scanned books turned out to be too high.
 
 \section{Data Cleaning and Preprocessing Pipeline}
 
-Every document passes through the unified \texttt{clean\_record} function (\path{scripts/processing/cleaning/quality_filters.py}) in a strictly ordered, load-bearing sequence. The technical definition and necessity of each step are detailed below:
+Every document goes through one function, \texttt{clean\_record} (\path{scripts/processing/cleaning/quality_filters.py}), and the order of the steps inside it actually matters. Here is what each step does and why it is there:
 
 \begin{enumerate}[label=\textbf{\arabic*.}]
     \item \textbf{Unicode NFC \& Digit Normalization (\texttt{normalization.py}):}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} Unicode Normalization Form C (NFC) converts characters into their canonical precomposed form, ensuring that visually identical characters (such as base consonants combined with separate vowel diacritics versus a unified precomposed codepoint) have an identical binary representation. HTML entities are unescaped, and Western Arabic numerals (\texttt{0--9}) are mapped to Devanagari numerals (\dn{०--९}).
-        \item \textit{Why we do it:} Without NFC normalization, identical visual text exhibits divergent byte sequences, forcing the tokenizer to allocate distinct vocabulary entries for identical semantic units. This wastes vocabulary budget and fragments statistical learning. Furthermore, HTML unescaping must strictly precede digit translation to avoid corrupting numeric character references (e.g., \texttt{\&\#2361;} being improperly converted to \texttt{\&\#२३६१;}).
+        \item \textit{What it does:} NFC normalization converts characters to one canonical form, so two visually identical characters (like a base consonant plus a separate vowel diacritic, versus a single precomposed codepoint) end up as the exact same bytes. This step also unescapes HTML entities and converts every Western digit (\texttt{0--9}) to its Devanagari equivalent (\dn{०--९}).
+        \item \textit{Why it matters:} without this, text that looks identical to a human could end up as two different byte sequences, and the tokenizer would waste vocabulary slots treating them as different things. The order here matters too: HTML entities have to be decoded before digit translation runs, otherwise something like \texttt{\&\#2361;} gets mangled into \texttt{\&\#२३६१;} instead of decoding correctly.
     \end{itemize}
 
     \item \textbf{Devanagari Script Allow-Listing (\texttt{devanagari\_filter.py}):}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} A character-level filter that retains only standard Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}), Zero-Width Joiner/Non-Joiner (\texttt{U+200D}, \texttt{U+200C} for conjuncts and halant forms), Devanagari digits, and standard punctuation. Disallowed characters (Latin, CJK, Cyrillic, unrendered control bytes) are replaced with spaces.
-        \item \textit{Why we do it:} Web text contains significant non-target script contamination (English headers, navigation links, tracking snippets). Replacing disallowed characters with spaces rather than deleting them prevents adjacent valid words from artificially fusing into non-existent compound words.
+        \item \textit{What it does:} this is a character-level filter that keeps only Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}), the zero-width joiner and non-joiner (\texttt{U+200D} and \texttt{U+200C}, needed for conjuncts and halant forms), Devanagari digits, and a fixed set of punctuation. Anything else, Latin letters, CJK, Cyrillic, stray control bytes, gets replaced with a space instead of just deleted.
+        \item \textit{Why it matters:} scraped web text is full of stray English (headers, nav links, tracking snippets) that has nothing to do with the actual article. Replacing rather than deleting matters too, since deleting could glue two real words together into something that was never actually a word.
     \end{itemize}
 
     \item \textbf{Privacy Redaction (\texttt{privacy\_redaction.py}):}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} Regular expressions detect sequences of 8--13 consecutive Devanagari digits (representing phone and mobile numbers) and replace them with a single space. Email addresses are neutralized by the Latin script filter.
-        \item \textit{Why we do it:} Autoregressive models can memorize and emit Personally Identifiable Information (PII). Redacting phone numbers prevents the generation of sensitive personal data while maintaining textual context.
+        \item \textit{What it does:} a regular expression looks for runs of 8 to 13 consecutive Devanagari digits, which is roughly the shape of a phone number, and replaces them with a single space. Email addresses do not need separate handling since the script filter above already strips out the Latin characters they are made of.
+        \item \textit{Why it matters:} language models can memorize and later reproduce personal information from their training data, so redacting phone numbers here cuts that risk while still keeping the surrounding sentence intact.
     \end{itemize}
 
     \item \textbf{Gopher-Style Quality Heuristics:}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} Document-level heuristic checks: minimum document length of 20 words; maximum single-word repetition threshold of 30\%; and average word length constrained within $[1.2, 15.0]$ characters.
-        \item \textit{Why we do it:} Documents failing these bounds typically represent navigation footers, SEO keyword stuffing, spam pages, or parsing failures where whitespace was stripped (causing excessively long words).
+        \item \textit{What it does:} a few simple document-level checks. At least 20 words, no single word making up more than $30\%$ of the document, and average word length has to fall between $1.2$ and $15.0$ characters.
+        \item \textit{Why it matters:} documents that fail these checks are almost always junk: navigation footers, keyword-stuffed SEO pages, spam, or a parsing failure where all the whitespace got stripped out and left one very long ``word.''
     \end{itemize}
 
     \item \textbf{Post-Clean Devanagari Script Ratio:}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} Verifies that after script cleaning, at least 70\% of the remaining characters belong to the Devanagari script.
-        \item \textit{Why we do it:} Ensures that documents composed predominantly of punctuation chains, numerical tables, or symbols are excluded from the pretraining distribution.
+        \item \textit{What it does:} after the script filter runs, this checks that at least $70\%$ of what is left is actually Devanagari characters.
+        \item \textit{Why it matters:} this catches documents that were mostly punctuation, number tables, or symbols to begin with, cases where the little bit of real Devanagari text can survive the script filter but should still not be in the corpus.
     \end{itemize}
 
     \item \textbf{Digit-Heavy Boilerplate Check:}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} Drops documents containing greater than 30\% numerical digits.
-        \item \textit{Why we do it:} Financial tables, stock tickers, sports scoreboards, and tabular data offer negligible natural language syntax and can degrade model perplexity.
+        \item \textit{What it does:} drops any document where more than $30\%$ of the characters are digits.
+        \item \textit{Why it matters:} financial tables, stock tickers, scoreboards, and other tabular data barely have any real sentence structure, and training on them would just hurt the model's fluency.
     \end{itemize}
 
     \item \textbf{Prose Structure Check (\texttt{prose\_structure.py}):}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} For documents containing $\ge 40$ words, enforces a minimum sentence terminator density of $\ge 0.012$ terminators per word across Devanagari purna viram (\dn{।}), double purna viram (\dn{॥}), period, exclamation, and question mark.
-        \item \textit{Why we do it:} Filters out unpunctuated keyword lists, directory listings, and category trees that lack valid grammatical sentence structure.
+        \item \textit{What it does:} for documents with at least 40 words, this requires at least $0.012$ sentence-ending punctuation marks per word, counting the Devanagari purna viram (\dn{।}), double purna viram (\dn{॥}), period, exclamation mark, and question mark.
+        \item \textit{Why it matters:} this filters out keyword lists, directory listings, and category trees, things that are technically valid Devanagari text but are not actually sentences.
     \end{itemize}
 
     \item \textbf{fastText Language Identification (\texttt{language\_id.py}):}
     \begin{itemize}[label=$\circ$]
-        \item \textit{What it is:} Executes the pretrained fastText \texttt{lid.176.ftz} classifier on cleaned text, rejecting any document where the target language does not receive top probability with confidence $\ge 0.70$.
-        \item \textit{Why we do it:} Hindi and Nepali share the Devanagari script. Script allow-listing alone cannot differentiate Hindi from Nepali, Marathi, or Sanskrit. FastText filtering enforces strict monolingual boundaries, eliminating cross-lingual leaks.
+        \item \textit{What it does:} runs the pretrained fastText \texttt{lid.176.ftz} classifier on the cleaned text and rejects the document if the target language is not the top prediction with at least $70\%$ confidence.
+        \item \textit{Why it matters:} Hindi and Nepali share the same script, so a script filter alone cannot tell them apart, or tell either of them apart from Marathi or Sanskrit. This step is what actually keeps the two corpora monolingual and stops language leaks between them.
     \end{itemize}
 \end{enumerate}
 
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.85\textwidth]{filter_funnel.png}
-\caption{Filter funnel by provenance showing seen, clean-rejected, perplexity-rejected, dedup-rejected, and kept records across preprocessing stages.}
+\caption{How many records went in and survived each stage (clean, perplexity, dedup), broken down by where they came from.}
 \label{fig:filter_funnel}
 \end{figure}
 
 \begin{table}[htpb]
 \centering
-\caption{Filter funnel breakdown by provenance across both languages.}
+\caption{Filter funnel numbers by provenance, for both languages.}
 \label{tab:filter_funnel}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -218,38 +218,38 @@ Manual     &   352,335 & 130,688,026 &   340 &  9,337 &  6,632 &   336,026 & 113
 \section{KenLM Perplexity Fluency Filtering}
 
 \subsection{Perplexity Filtering Concept and Motivation}
-Perplexity quantifies the degree of uncertainty an n-gram language model exhibits when predicting a sequence of words. Fluent, grammatically coherent native prose yields low perplexity, whereas machine-translated disfluencies, ungrammatical word salads, and garbled OCR text produce significantly elevated perplexity. KenLM filtering establishes an empirical quality boundary to purge noisy web records without human annotation.
+Perplexity is basically a measure of how surprised an n-gram model is by a sequence of words. Fluent, grammatically normal native text gets a low perplexity score, while machine-translated text, ungrammatical word salad, and garbled OCR output score much higher. Using KenLM to filter on this lets me set a data-driven quality bar and throw out noisy web records without having to manually annotate anything.
 
 \subsection{Model Training and Calibration}
-We trained an order-5 word-level KenLM model with modified Kneser-Ney smoothing on 3 million words of vetted native text (Wikipedia articles and validated news publications). Fluency rejection thresholds were calibrated on an independent 500k-word calibration split at the 99th percentile ($p_{99}$):
+I trained an order-5 word-level KenLM model with modified Kneser-Ney smoothing on 3 million words of trusted native text (Wikipedia and the vetted news publishers), then calibrated the rejection threshold on a separate 500k-word calibration split, using the 99th percentile ($p_{99}$) as the cutoff:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Hindi ($|V_{\text{LM}}|=181,252$):} Calibrated threshold = \textbf{4,769.0} (resulted in 25,969 rejected records).
-    \item \textbf{Nepali ($|V_{\text{LM}}|=213,910$):} Calibrated threshold = \textbf{16,796.4} (resulted in 38,477 rejected records).
-    \item \textbf{Calibration Rationale:} Calibrating against raw web crawls was rejected because it penalized valid literary registers and domain-specific terminology. Curated news and Wikipedia calibration provided high discriminative power against noise while preserving stylistic diversity.
+    \item \textbf{Hindi ($|V_{\text{LM}}|=181,252$):} the calibrated threshold came out to \textbf{4,769.0}, which rejected 25,969 records.
+    \item \textbf{Nepali ($|V_{\text{LM}}|=213,910$):} threshold of \textbf{16,796.4}, rejecting 38,477 records.
+    \item \textbf{Why calibrate against news and Wikipedia instead of raw web crawls:} I tried calibrating against raw web data first, but it ended up penalizing legitimate literary writing and domain-specific vocabulary. Calibrating against curated news and Wikipedia text instead still catches noise well, while not punishing genuine stylistic variety.
 \end{itemize}
 
 \section{Deduplication and Deterministic Splitting}
 
 \subsection{Deduplication Methodology and Significance}
-Duplicate documents distort the empirical word distribution, leading autoregressive models to overfit to boilerplate phrases, memorize verbatim sequences, and waste training budget. We deployed a two-stage deduplication architecture in \path{scripts/processing/dedup/dedup.py}:
+Duplicate documents throw off the word distribution a model learns from, and can make it overfit to boilerplate phrases, memorize exact sequences, and waste training compute on repeated content. I used a two-stage deduplication setup in \path{scripts/processing/dedup/dedup.py}:
 
 \begin{enumerate}[label=\textbf{\arabic*.}]
-    \item \textbf{Exact Deduplication:} Full-document 256-bit SHA-256 hash hashing removed 20,030 exact duplicate records in Hindi and 2,076 in Nepali.
-    \item \textbf{Near-Deduplication (MinHash LSH):} Documents sharing significant textual overlap were identified using MinHash Locality-Sensitive Hashing. Word 3-grams were converted into 64-permutation MinHash signatures. Candidate pairs with Jaccard similarity $J \ge 0.80$ were clustered via LSH banding, retaining one representative document per cluster. This eliminated 4,232 near-duplicates in Hindi and 17,667 in Nepali.
-    \item \textbf{Cross-Provenance Dedup Tracking:} Near-duplicates spanning manual and downloaded datasets were flagged (150 in Hindi, 12,515 in Nepali), guaranteeing that manual token counts reflect genuinely unique contributions.
-    \item \textbf{Deterministic Splitting:} Streaming MD5 hash partitioning ($\text{MD5}(\text{text}) \pmod{10^6}$) allocated documents into Train (96\%), Validation (2\%), and Test (2\%) splits. Hash-based assignment ensures strict reproducibility across distributed workers.
+    \item \textbf{Exact Deduplication:} hashing the full text of every document with SHA-256 and dropping exact matches removed 20,030 duplicates in Hindi and 2,076 in Nepali.
+    \item \textbf{Near-Deduplication (MinHash LSH):} for documents that overlap a lot without being exact copies, I built MinHash signatures (64 permutations) from word 3-grams, then clustered pairs with Jaccard similarity of $0.80$ or higher using LSH banding, keeping one document per cluster. This caught 4,232 near-duplicates in Hindi and 17,667 in Nepali.
+    \item \textbf{Cross-Provenance Dedup Tracking:} I separately flagged near-duplicates that span a manual source and a downloaded source (150 in Hindi, 12,515 in Nepali), so the manual token counts I report actually reflect unique content, not something that was already sitting in the downloaded set.
+    \item \textbf{Deterministic Splitting:} each document gets assigned to Train ($96\%$), Validation ($2\%$), or Test ($2\%$) using $\text{MD5(text)} \bmod 10^6$, streamed rather than loaded into memory all at once. Since it is hash-based, the split is fully reproducible no matter how many workers run it in parallel.
 \end{enumerate}
 
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=0.75\textwidth]{dedup_outcomes.png}
-\caption{Deduplication outcomes categorized by duplicate class (kept vs. exact, near, and cross-provenance duplicates) on a logarithmic scale.}
+\caption{Dedup outcomes broken down by category (kept, exact duplicate, near duplicate, cross-provenance duplicate), plotted on a log scale.}
 \label{fig:dedup_outcomes}
 \end{figure}
 
 \begin{table}[htpb]
 \centering
-\caption{Independently verified document, word, and estimated-token counts per dataset split. Per-split token counts are estimated by applying each split's own manual/downloaded provenance mix to the per-provenance sample fertility from Table~\ref{tab:token_verification} (same methodology as the corpus-level token totals reported throughout this document -- see Section~\ref{sec:vocab_sweep_results}) -- consistent by construction, so each language's split tokens sum exactly to its reported total (Table~\ref{tab:token_verification}).}
+\caption{Document, word, and estimated token counts for each split, checked independently. Token counts per split are estimated using each split's own mix of manual versus downloaded words, multiplied by the per-provenance fertility from Table~\ref{tab:token_verification} (the same method used for the token totals everywhere else in this report, see Section~\ref{sec:vocab_sweep_results}). Because of how it is calculated, each language's split tokens add up exactly to its reported total in Table~\ref{tab:token_verification}.}
 \label{tab:splits}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -270,15 +270,15 @@ Test (2\%)  &    21,319 &   8,564,885 &  11,467,648 &    32,533 &   9,954,669 & 
 \section{SentencePiece BPE Tokenizer Construction}
 
 \subsection{BPE Subword Tokenization Overview}
-Byte-Pair Encoding (BPE) is a subword tokenization algorithm that iteratively merges the most frequent pairs of adjacent symbols in the training corpus. Starting from individual characters or bytes, BPE constructs an inventory of morphological and subword units. This mitigates out-of-vocabulary (OOV) errors while allowing frequent words to be encoded as single tokens. We used Google's SentencePiece library, which trains directly on raw text without language-specific pre-tokenizers.
+Byte-Pair Encoding (BPE) builds a subword vocabulary by starting from individual characters and repeatedly merging whichever pair of adjacent symbols shows up most often in the training data. This naturally produces a mix of morphemes and subword pieces, so you basically never get an out-of-vocabulary word, while common words can still end up as a single token. I used Google's SentencePiece library for this, since it trains straight from raw text and does not need a language-specific pre-tokenizer.
 
 \subsection{Pipeline Architecture and Normalization Unification}
 \begin{enumerate}[label=\textbf{\arabic*.}]
-    \item \textbf{Normalizer:} \texttt{identity}. Avoids aggressive NFKC modifications over NFC-normalized Devanagari text.
-    \item \textbf{Pre-Tokenizer:} \texttt{split\_digits=True}. Enforces single-digit tokenization.
+    \item \textbf{Normalizer, set to \texttt{identity}:} this skips SentencePiece's default NFKC normalization, since the text is already NFC-normalized earlier in the pipeline, and NFKC could alter Devanagari characters in ways I have not verified are safe.
+    \item \textbf{Pre-Tokenizer, \texttt{split\_digits=True}:} this makes every digit its own unit before BPE merge learning starts, matching what GPT-4 and Llama-class tokenizers do too. It is worth being precise about what this actually guarantees: it does \emph{not} stop BPE from later re-merging digits into multi-digit pieces once training runs. I checked this directly, and common years and numbers like \dn{२०१९} and \dn{१०००} still end up as single tokens, which makes sense given how often they show up in real news and Wikipedia text, and is actually the desirable outcome.
     \item \textbf{Model:} BPE with \texttt{character\_coverage=1.0} and \texttt{byte\_fallback=True}.
-    \item \textbf{Synthetic Base-Alphabet Seeding:} A synthetic seed file containing all 128 Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}), ZWJ/ZWNJ, and punctuation repeated $10{,}000\times$ was passed alongside the training corpus. This guarantees 100\% alphabet inclusion without triggering crashes associated with SentencePiece's \texttt{required\_\allowbreak chars} flag.
-    \item \textbf{Unified Normalization:} Standardizing \texttt{normalize\_for\_tokenizer} across training and evaluation eliminated newline encoding mismatches, reducing held-out byte fallback to \textbf{0.0000\%}.
+    \item \textbf{Synthetic base-alphabet seeding:} I pass SentencePiece a synthetic seed file alongside the real training corpus. It contains every character that \texttt{devanagari\_filter.py}'s own cleaning allow-list permits: all 128 Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}, which already covers the Devanagari digits \dn{०--९}), ZWJ, ZWNJ, and the allowed punctuation set. I built this list directly from that module's own allow-list constants instead of typing out a separate hardcoded list, so it cannot quietly drift out of sync if the allow-list ever changes. Each character gets its own line, repeated $10{,}000$ times. Putting one character per line, rather than concatenating the whole alphabet onto one line, matters: it means SentencePiece's pair counting, which only counts pairs within a line, can never see an artificial adjacent-character pair coming from the seed itself, while every character still gets enough occurrences to clear whatever frequency floor SentencePiece uses internally. This gets full alphabet inclusion without hitting the crashes I ran into with SentencePiece's \texttt{required\_\allowbreak chars} flag (I checked, $0.2.2$ is the latest available release, so this was not just an outdated version problem). One thing I deliberately left out of the seed is ASCII digits, even though the cleaning allow-list technically permits them as a fallback. That is because \texttt{normalization.py} already converts every Western digit to its Devanagari equivalent earlier in the pipeline, so an ASCII digit reaching the tokenizer almost never happens in practice: I checked, and it shows up in 0 out of $1{,}025{,}937$ Hindi documents and 1 out of $1{,}562{,}103$ Nepali documents. Since Devanagari digits are already covered by the block itself, seeding ASCII digits too would just spend extra vocab slots on the same underlying content. I also did not just assume the one-character-per-line design was safe, I tested it: I trained the same real corpus with and without this seed and compared the two resulting vocabularies. Every piece that only showed up with the seed turned out to be either a genuinely rare single character (exactly what the seed is for) or a real Hindi or Nepali morpheme. None of the digit-pair or punctuation-pair pieces in the vocabulary (things like \dn{१२} or \texttt{.,}) turned out to be caused by the seed. They showed up identically with or without it, because real news and Wikipedia text is already full of years, dates, and messy punctuation often enough to learn those merges on its own.
+    \item \textbf{Unified normalization:} I standardized a single \texttt{normalize\_for\_tokenizer} function and used it consistently at both training time and evaluation time. Before this, a mismatch in how newlines were handled between the two was inflating the held-out byte-fallback rate. Fixing it brought that rate down to exactly \textbf{0.0000\%}.
 \end{enumerate}
 
 \subsection{Vocabulary Sweep Results}
@@ -287,13 +287,13 @@ Byte-Pair Encoding (BPE) is a subword tokenization algorithm that iteratively me
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=\textwidth]{vocab_sweep.png}
-\caption{Vocabulary sweep metrics grid across 5 vocabulary sizes ($4\text{k}\text{--}65\text{k}$) evaluated on 20,000 held-out documents.}
+\caption{Vocabulary sweep metrics across 5 vocabulary sizes ($4\text{k}\text{--}65\text{k}$), evaluated on 20,000 held-out documents.}
 \label{fig:vocab_sweep}
 \end{figure}
 
 \begin{table}[htpb]
 \centering
-\caption{Comprehensive vocabulary sweep across powers-of-two vocabulary sizes on held-out validation text.}
+\caption{Full vocabulary sweep across powers-of-two vocabulary sizes on held-out validation text.}
 \label{tab:vocab_sweep}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -302,16 +302,16 @@ Byte-Pair Encoding (BPE) is a subword tokenization algorithm that iteratively me
 \textbf{Vocab Size ($|V|$)} & \textbf{Fertility ($T/W$)} & \textbf{UNK Rate} & \textbf{Byte-FB Rate} & \textbf{CPT} & \textbf{Entropy ($H$)} & \textbf{STRR} & \textbf{Bits/Byte} \\
 \midrule
 \multicolumn{8}{l}{\textit{Hindi (Model H)}} \\
-4,096   & 1.581 & 0.0000\% & 0.0000\% & 3.22 & 9.97 bits  & 0.7\% & 1.199 \\
-8,192   & 1.391 & 0.0000\% & 0.0000\% & 3.66 & 10.41 bits & 1.6\% & 1.102 \\
-\textbf{16,384}  & \textbf{1.272} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.01} & \textbf{10.67 bits} & \textbf{3.5\%} & \textbf{1.033} \\
-32,768  & 1.203 & 0.0000\% & 0.0000\% & 4.24 & 10.80 bits & 7.2\% & 0.988 \\
-65,536  & 1.165 & 0.0000\% & 0.0000\% & 4.37 & 10.85 bits & 13.9\% & 0.962 \\
+4,096   & 1.577 & 0.0000\% & 0.0000\% & 3.23 & 9.98 bits  & 0.7\% & 1.198 \\
+8,192   & 1.390 & 0.0000\% & 0.0000\% & 3.66 & 10.41 bits & 1.7\% & 1.101 \\
+\textbf{16,384}  & \textbf{1.271} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.01} & \textbf{10.67 bits} & \textbf{3.5\%} & \textbf{1.032} \\
+32,768  & 1.202 & 0.0000\% & 0.0000\% & 4.24 & 10.80 bits & 7.2\% & 0.988 \\
+65,536  & 1.165 & 0.0000\% & 0.0000\% & 4.37 & 10.85 bits & 14.0\% & 0.962 \\
 \midrule
 \multicolumn{8}{l}{\textit{Nepali (Model L)}} \\
 4,096   & 1.792 & 0.0000\% & 0.0000\% & 3.59 & 10.44 bits & 0.6\% & 1.087 \\
-8,192   & 1.532 & 0.0000\% & 0.0000\% & 4.20 & 11.12 bits & 1.3\% & 0.991 \\
-\textbf{16,384}  & \textbf{1.360} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.73} & \textbf{11.66 bits} & \textbf{2.9\%} & \textbf{0.922} \\
+8,192   & 1.530 & 0.0000\% & 0.0000\% & 4.20 & 11.13 bits & 1.3\% & 0.990 \\
+\textbf{16,384}  & \textbf{1.359} & \textbf{0.0000\%} & \textbf{0.0000\%} & \textbf{4.73} & \textbf{11.67 bits} & \textbf{2.9\%} & \textbf{0.922} \\
 32,768  & 1.248 & 0.0000\% & 0.0000\% & 5.15 & 12.05 bits & 6.1\% & 0.874 \\
 65,536  & 1.180 & 0.0000\% & 0.0000\% & 5.45 & 12.28 bits & 12.7\% & 0.843 \\
 \bottomrule
@@ -320,25 +320,25 @@ Byte-Pair Encoding (BPE) is a subword tokenization algorithm that iteratively me
 \end{table}
 
 \subsection{Evaluation Metrics and Significance}
-To comprehensively evaluate tokenization quality, we compute and monitor seven rigorous quantitative metrics:
+To actually judge how good each tokenizer is, I track seven different metrics:
 
 \begin{enumerate}[label=\textbf{\arabic*.}]
-    \item \textbf{Fertility (Tokens per Word):} Defined as $\frac{\text{Total Tokens}}{\text{Total Words}}$. It measures the degree of subword fragmentation. Lower fertility implies greater semantic information density per token position. A lower fertility directly expands the effective context window: at $|V|=16\text{k}$ with fertility 1.272, a 512-token context encodes $\sim 403$ Hindi words, compared to only $\sim 324$ words at $|V|=4\text{k}$ (fertility 1.581).
-    \item \textbf{UNK Rate:} Defined as $\frac{\text{UNK Tokens}}{\text{Total Tokens}}$. Measures the fraction of tokens mapped to the out-of-vocabulary \texttt{<unk>} token. A non-zero rate reflects information loss. Our tokenizer achieves \textbf{0.0000\% UNK rate} across all evaluations.
-    \item \textbf{Byte-Fallback Rate:} Defined as $\frac{\text{Byte Tokens}}{\text{Total Tokens}}$, tracking instances where characters are split into raw UTF-8 byte tokens (\texttt{<0x..>}). While byte fallback ensures robustness, an elevated rate degrades inference speed. Our pre-seeding strategy achieved \textbf{0.0000\% byte-fallback} on held-out Devanagari text.
-    \item \textbf{Characters per Token (CPT):} Defined as $\frac{\text{Total Unicode Characters}}{\text{Total Tokens}}$. Higher values signify more compact textual representation.
-    \item \textbf{Subword Shannon Entropy ($H$):} Defined as $-\sum_{t \in V} p(t) \log_2 p(t)$ over the empirical token distribution. Higher entropy demonstrates balanced vocabulary utilization, confirming that token IDs are evenly leveraged rather than clustered on a small subset of subwords.
-    \item \textbf{Single-Token Retention Rate (STRR):} The percentage of distinct vocabulary words in held-out text that encode as a single, unfragmented token. Higher STRR preserves atomic word semantics for key lexical items.
-    \item \textbf{Bits per Byte (BPB):} Defined as $\frac{\text{Subword Entropy}}{\text{Bytes per Token}}$. BPB measures information-theoretic compression efficiency normalized by byte length, facilitating fair cross-linguistic comparison.
+    \item \textbf{Fertility (Tokens per Word):} total tokens divided by total words. This tells you how much a word gets chopped up on average. Lower fertility means each token carries more meaning, and it directly translates into a bigger effective context window: at $|V|=16\text{k}$, with fertility $1.271$, a 512-token context fits about $403$ Hindi words, versus only about $325$ words at $|V|=4\text{k}$, where fertility is $1.577$.
+    \item \textbf{UNK Rate:} the fraction of tokens that end up as the out-of-vocabulary \texttt{<unk>} token. Any nonzero value here means information is being lost. Every one of my tokenizers gets exactly \textbf{0.0000\%} on this.
+    \item \textbf{Byte-Fallback Rate:} how often a character has to fall back to raw UTF-8 bytes (\texttt{<0x..>}) instead of getting a real piece. Byte fallback is there as a safety net so nothing is ever truly unencodable, but a high rate slows down inference. With the seeding strategy above, this also comes out to \textbf{0.0000\%} on held-out Devanagari text.
+    \item \textbf{Characters per Token (CPT):} total characters divided by total tokens. A higher number means the tokenizer is packing more text into each token.
+    \item \textbf{Subword Shannon Entropy ($H$):} the standard entropy formula, $-\sum_{t \in V} p(t) \log_2 p(t)$, applied to the token frequency distribution. Higher entropy means the vocabulary is being used more evenly, rather than a small handful of tokens dominating everything.
+    \item \textbf{Single-Token Retention Rate (STRR):} the percentage of distinct words in held-out text that come out as exactly one token instead of getting split up. A higher STRR means more whole words keep their meaning intact as a single unit.
+    \item \textbf{Bits per Byte (BPB):} subword entropy divided by bytes per token. This normalizes for byte length, so it is the fairest way to compare compression efficiency across the two languages even though they use different tokenizers.
 \end{enumerate}
 
 \subsection{Vocabulary Size Selection Justification}
-For a $25\text{M}$-parameter Transformer with tied embeddings ($d_{\text{model}} = 512$):
+For a $25\text{M}$-parameter Transformer with tied input and output embeddings ($d_{\text{model}} = 512$):
 \begin{itemize}[label=\textbullet]
-    \item At $|V| = 16,384$: Embedding parameters $= 16,384 \times 512 = 8.39\text{M}$ ($33.6\%$ of the parameter budget).
-    \item At $|V| = 32,768$: Embedding parameters $= 32,768 \times 512 = 16.78\text{M}$ ($67.1\%$ of the parameter budget).
+    \item With $|V| = 16,384$, the embedding table alone is $16,384 \times 512 = 8.39\text{M}$ parameters, or $33.6\%$ of the total budget.
+    \item With $|V| = 32,768$, that jumps to $32,768 \times 512 = 16.78\text{M}$ parameters, $67.1\%$ of the budget.
 \end{itemize}
-Doubling $|V|$ from $16\text{k} \to 32\text{k}$ yields only a 5.4\% fertility improvement in Hindi ($1.272 \to 1.203$) and 8.2\% in Nepali ($1.360 \to 1.248$), while consuming an additional $8.39\text{M}$ parameters ($33.5\%$ of the total budget). Therefore, \textbf{$|V|=16,384$ ($2^{14}$)} was selected as the optimal trade-off for both models.
+Doubling the vocabulary from $16\text{k}$ to $32\text{k}$ only improves fertility by $5.4\%$ in Hindi ($1.271 \to 1.202$) and $8.2\%$ in Nepali ($1.359 \to 1.248$), while costing another $8.39\text{M}$ parameters, roughly a third of the entire budget. That is not a good trade, so I went with \textbf{$|V|=16,384$ ($2^{14}$)} for both languages.
 
 \section{Linguistic and Statistical Analysis}
 
@@ -347,7 +347,7 @@ Doubling $|V|$ from $16\text{k} \to 32\text{k}$ yields only a 5.4\% fertility im
 \includegraphics[width=0.48\textwidth]{vocab_composition.png}
 \hfill
 \includegraphics[width=0.48\textwidth]{akshara_preservation.png}
-\caption{Left: Vocabulary slot distribution. Right: Linguistic akshara syllable preservation breakdown.}
+\caption{Left: how the vocabulary slots are actually spent. Right: how well Devanagari akshara syllables stay intact.}
 \label{fig:linguistic_breakdown}
 \end{figure}
 
@@ -356,40 +356,40 @@ Doubling $|V|$ from $16\text{k} \to 32\text{k}$ yields only a 5.4\% fertility im
 \includegraphics[width=0.48\textwidth]{zipf_distributions.png}
 \hfill
 \includegraphics[width=0.48\textwidth]{tokenizer_throughput.png}
-\caption{Left: Token rank-frequency Zipf curves and character-length distributions. Right: Single vs. 8-thread encoding throughput across vocabulary sizes.}
+\caption{Left: token rank-frequency Zipf curves and character-length distributions. Right: single-thread versus 8-thread encoding throughput across vocabulary sizes.}
 \label{fig:zipf_throughput}
 \end{figure}
 
 \begin{figure}[htpb]
 \centering
 \includegraphics[width=\textwidth]{difficulty_fertility_curves.png}
-\caption{Fertility progression across six linguistic difficulty tiers (Trivial to Likely-OOV) for all swept vocabulary sizes.}
+\caption{How fertility changes across six sentence difficulty tiers, from trivial to likely out-of-vocabulary, for every swept vocabulary size.}
 \label{fig:difficulty_curves}
 \end{figure}
 
 \subsection{Vocabulary Composition and Zipf Dynamics}
-At $|V|=16,384$, multi-character subword merges comprise \textbf{97.1\%} of both vocabularies (Figure~\ref{fig:linguistic_breakdown}, left):
+At $|V|=16,384$, $97.1\%$ of both vocabularies is made up of real multi-character subword merges (Figure~\ref{fig:linguistic_breakdown}, left):
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Hindi:} 256 byte-fallback slots, 3 special tokens (\texttt{<unk>}, \texttt{<s>}, \texttt{</s>}), 212 single-character pieces, and 15,913 multi-character BPE merges.
-    \item \textbf{Nepali:} 256 byte-fallback slots, 3 special tokens, 211 single-character pieces, and 15,914 multi-character BPE merges.
-    \item \textbf{Devanagari Coverage:} 128 / 128 (100.0\%) of Unicode-assigned Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}) are preserved as atomic single-character vocabulary pieces.
+    \item \textbf{Hindi:} 256 byte-fallback slots, 3 special tokens (\texttt{<unk>}, \texttt{<s>}, \texttt{</s>}), 212 single-character pieces, and 15,913 multi-character merges.
+    \item \textbf{Nepali:} 256 byte-fallback slots, 3 special tokens, 211 single-character pieces, and 15,914 multi-character merges.
+    \item \textbf{Devanagari Coverage:} all 128 of the 128 assigned Devanagari codepoints (\texttt{U+0900}--\texttt{U+097F}) get their own single-character vocabulary slot, $100.0\%$ coverage.
 \end{itemize}
-Zipf analysis on held-out text reveals that 50\% of the token mass is covered by the top 1.6\% of Hindi tokens (254 pieces) and 4.0\% of Nepali tokens (627 pieces), reflecting Nepali's higher morphological diversity.
+Looking at the Zipf distribution on held-out text, just the top $1.6\%$ of Hindi's vocabulary (254 pieces) already accounts for half of all token occurrences, while Nepali needs the top $4.0\%$ (627 pieces) to reach that same $50\%$ mark, which lines up with Nepali having more morphological variety.
 
 \subsection{Akshara Preservation and Morphological Segmentation}
-In Devanagari orthography, an \emph{akshara} (orthographic syllable: $C^*(VC^*)$) represents the primary phonological unit. Subword segmentations that preserve akshara integrity avoid separating consonants from dependent vowel signs (matras). At $|V|=16,384$:
+In Devanagari orthography, an \emph{akshara} (an orthographic syllable, roughly $C^*(VC^*)$) is the basic phonological unit. A good subword segmentation should try not to split a consonant apart from its dependent vowel sign (matra). Here is how the two tokenizers do at $|V|=16,384$:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Hindi:} 58.3\% intact aksharas, 30.4\% matra splits, 11.3\% intra-akshara splits, 0.0\% byte fallbacks.
-    \item \textbf{Nepali:} 74.5\% intact aksharas, 16.2\% matra splits, 9.2\% intra-akshara splits, 0.0\% byte fallbacks.
+    \item \textbf{Hindi:} $58.3\%$ intact aksharas, $30.4\%$ matra splits, $11.3\%$ other intra-akshara splits, $0.0\%$ byte fallbacks.
+    \item \textbf{Nepali:} $74.5\%$ intact aksharas, $16.2\%$ matra splits, $9.2\%$ other intra-akshara splits, $0.0\%$ byte fallbacks.
 \end{itemize}
 
-\noindent\textbf{Morphological Stem-Suffix Splits:}
+\noindent\textbf{Some real stem and suffix splits:}
 \begin{itemize}[label=\textbullet]
     \item \textbf{Hindi Inflections:} \dn{चुनते} $\to$ \dn{['चुन', 'ते']}, \dn{सुधारों} $\to$ \dn{['सुधार', 'ों']}, \dn{अदालतें} $\to$ \dn{['अदालत', 'ें']}, \dn{खिलाया} $\to$ \dn{['खिला', 'या']}, \dn{मांगकर} $\to$ \dn{['मांग', 'कर']}.
     \item \textbf{Nepali Clitics:} \dn{घटनाहरू} $\to$ \dn{['घटना', 'हरू']}, \dn{जनसंख्याको} $\to$ \dn{['जनसंख्या', 'को']}, \dn{संसारबाट} $\to$ \dn{['संसार', 'बाट']}, \dn{संयन्त्रलाई} $\to$ \dn{['संयन्त्र', 'लाई']}, \dn{नीतिले} $\to$ \dn{['नीति', 'ले']}.
 \end{itemize}
 
-\noindent\textbf{Full Sentence Segmentation Examples ($|V|=16,384$):}
+\noindent\textbf{A full sentence, tokenized ($|V|=16,384$):}
 \begin{itemize}[label=\textbullet]
     \item \textbf{Hindi:} \dn{वह लगातार रोता रहा और सब लोग देखते रहे।} \\
     $\to$ \dn{['\_वह', '\_लगातार', '\_रो', 'ता', '\_रहा', '\_और', '\_सब', '\_लोग', '\_देखते', '\_रहे', '।']}
@@ -401,7 +401,7 @@ In Devanagari orthography, an \emph{akshara} (orthographic syllable: $C^*(VC^*)$
 
 \begin{table}[htpb]
 \centering
-\caption{Fertility (Tokens per Word) Progression Across Sentence Difficulty Tiers}
+\caption{Fertility (tokens per word) across sentence difficulty tiers, from trivial to likely out-of-vocabulary.}
 \label{tab:difficulty_fertility}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -426,7 +426,7 @@ In Devanagari orthography, an \emph{akshara} (orthographic syllable: $C^*(VC^*)$
 }
 \end{table}
 
-\noindent\textbf{Full Tokenization Breakdown of Hardest Sentence (Tier 6: Likely-OOV Transliterated Compound):}
+\noindent\textbf{Full token-by-token breakdown of the hardest sentence (tier 6, a likely out-of-vocabulary transliterated compound):}
 \begin{itemize}[label=\textbullet]
     \item \textbf{Hindi Target:} \dn{न्यूरालिंक के ब्रेन-चिप इम्प्लांट ने पक्षाघातग्रस्त रोगियों में न्यूरोप्लास्टिसिटी की पुष्टि की।}
     \begin{itemize}[label=$\circ$]
@@ -441,7 +441,7 @@ In Devanagari orthography, an \emph{akshara} (orthographic syllable: $C^*(VC^*)$
 \end{itemize}
 
 \subsection{Adversarial Stress Testing}
-We constructed 10 stress test categories evaluated across all 10 trained tokenizers (100 total round-trip evaluations). All test cases passed with \textbf{0 exceptions and 0 roundtrip decoding failures} ($\text{decode}(\text{encode}(x)) \equiv \text{normalize}(x)$):
+I put together 10 stress test categories and ran them against all 10 trained tokenizers, 100 tests total. Every single one passed, with \textbf{0 exceptions and 0 roundtrip decoding failures} (meaning $\text{decode}(\text{encode}(x)) \equiv \text{normalize}(x)$ held every time):
 \begin{enumerate}[label=\textbf{\arabic*.}]
     \item Empty string (\texttt{""})
     \item Whitespace only (\texttt{"   \textbackslash n\textbackslash t  "})
@@ -451,7 +451,7 @@ We constructed 10 stress test categories evaluated across all 10 trained tokeniz
     \item Digit-heavy strings (\dn{"१२३४५ ९८७६५ ४५६७८ १११२२२ ३३३४४४"})
     \item Punctuation-heavy sequences (\dn{"। । । ! ! ? ? ; ; : : -- -- ..."})
     \item Long unspaced tokens (\dn{"श"} $\times 500$)
-    \item Mixed Devanagari + Emoji (\dn{"नमस्ते"} \texttt{[emoji]} \dn{"दुनिया"} \texttt{[emoji]} \dn{"कैसे हो?"})
+    \item Mixed Devanagari and emoji (\dn{"नमस्ते"} \texttt{[emoji]} \dn{"दुनिया"} \texttt{[emoji]} \dn{"कैसे हो?"})
     \item Long running prose (5,000 words of continuous prose)
 \end{enumerate}
 
@@ -459,7 +459,7 @@ We constructed 10 stress test categories evaluated across all 10 trained tokeniz
 
 \begin{table}[htpb]
 \centering
-\caption{Tokenizer Throughput Benchmarks across Single-Core and 8-Core Environments}
+\caption{Tokenizer throughput on a single core versus 8 cores.}
 \label{tab:throughput}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -485,16 +485,16 @@ Nepali & 65,536 & $6.531 \times 10^5$ & 9.78  & $3.403 \times 10^6$ & 50.98 & $5
 
 \section{Corpus Verification Against Project Constraints}
 
-To ensure strict compliance with the Phase~1 requirements, both curated corpora were audited across target volume, manual provenance share, and structural pipeline isolation:
+To make sure I actually meet the Phase 1 requirements, I checked both corpora against the target volume, the manual provenance floor, and pipeline isolation:
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Data Scale Target:} The pretraining corpora yield \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, comfortably surpassing the $500\text{M}$ token floor.
-    \item \textbf{Manual Provenance Floor:} Self-collected manual sources constitute \textbf{26.5\%} of total tokens in Hindi ($155.2\text{M}$ tokens) and \textbf{23.0\%} in Nepali ($156.5\text{M}$ tokens), exceeding the mandatory $\ge 20\%$ floor.
-    \item \textbf{Strict Monolingual Independence:} Zero documents, vocabularies, or weights are shared across pipelines, enforcing strict isolation.
+    \item \textbf{Data Scale Target:} the final corpora come out to \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, well past the $500\text{M}$ floor.
+    \item \textbf{Manual Provenance Floor:} self-collected sources make up \textbf{26.5\%} of Hindi's tokens ($155.2\text{M}$) and \textbf{23.0\%} of Nepali's ($156.5\text{M}$), both above the required $\ge 20\%$ floor.
+    \item \textbf{Strict Monolingual Independence:} no documents, vocabularies, or weights are shared between the two pipelines at any point.
 \end{itemize}
 
 \begin{table}[htpb]
 \centering
-\caption{Final token contribution by provenance confirming compliance with project criteria.}
+\caption{Final token breakdown by provenance, confirming both languages meet the project requirements.}
 \label{tab:token_verification}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -503,11 +503,11 @@ To ensure strict compliance with the Phase~1 requirements, both curated corpora 
 \textbf{Language} & \textbf{Provenance} & \textbf{Kept Words} & \textbf{Sample Fertility} & \textbf{Est. Tokens} & \textbf{Token Share} & \textbf{Constraint Status} \\
 \midrule
 Hindi & Manual & 87,650,197 & 1.7704 & 155,177,311 & 26.5\% & PASS ($\ge 20\%$ floor) \\
-Hindi & Downloaded & 348,848,935 & 1.2327 & 430,036,963 & 73.5\% & -- \\
+Hindi & Downloaded & 348,848,935 & 1.2327 & 430,036,963 & 73.5\% & n/a \\
 \textbf{Hindi} & \textbf{TOTAL} & \textbf{436,499,132} & \textbf{1.3407} & \textbf{585,214,274} & \textbf{100.0\%} & \textbf{PASS ($\ge 500\text{M}$ target)} \\
 \midrule
 Nepali & Manual & 113,742,504 & 1.3762 & 156,526,974 & 23.0\% & PASS ($\ge 20\%$ floor) \\
-Nepali & Downloaded & 379,862,621 & 1.3781 & 523,502,287 & 77.0\% & -- \\
+Nepali & Downloaded & 379,862,621 & 1.3781 & 523,502,287 & 77.0\% & n/a \\
 \textbf{Nepali} & \textbf{TOTAL} & \textbf{493,605,125} & \textbf{1.3777} & \textbf{680,029,261} & \textbf{100.0\%} & \textbf{PASS ($\ge 500\text{M}$ target)} \\
 \bottomrule
 \end{tabular}
@@ -516,17 +516,17 @@ Nepali & Downloaded & 379,862,621 & 1.3781 & 523,502,287 & 77.0\% & -- \\
 
 \section{Summary and Phase 2 Readiness}
 
-All Phase 1 objectives are completely accomplished, verified, and committed:
+Everything for Phase 1 is done, checked, and committed:
 \begin{enumerate}[label=\textbf{\arabic*.}]
-    \item \textbf{Corpus Scale:} Pretraining datasets provide \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, surpassing the 500M target.
-    \item \textbf{Manual Provenance Floor:} Self-collected sources represent \textbf{26.5\%} of Hindi tokens and \textbf{23.0\%} of Nepali tokens, surpassing the $\ge 20\%$ requirement.
-    \item \textbf{Tokenizer Quality:} SentencePiece BPE models ($|V|=16,384$) achieve optimal fertility ($1.272$ Hindi, $1.360$ Nepali) with \textbf{0.0000\% UNK} and \textbf{0.0000\% byte-fallback} rates.
-    \item \textbf{Artifact Availability:} Tokenizers, KenLM binary filters, MinHash deduplicated splits, and verified datasets are committed in standard directory structures.
+    \item \textbf{Corpus Scale:} \textbf{585,214,274 tokens} for Hindi and \textbf{680,029,261 tokens} for Nepali, both past the 500M target.
+    \item \textbf{Manual Provenance Floor:} \textbf{26.5\%} of Hindi's tokens and \textbf{23.0\%} of Nepali's come from self-collected sources, both above the $\ge 20\%$ requirement.
+    \item \textbf{Tokenizer Quality:} the $|V|=16,384$ SentencePiece BPE models get fertility of $1.271$ for Hindi and $1.359$ for Nepali, with \textbf{0.0000\% UNK} and \textbf{0.0000\% byte-fallback}.
+    \item \textbf{Artifact Availability:} the tokenizers, the KenLM filter binaries, the deduplicated splits, and the verified datasets are all committed in the standard directory layout.
 \end{enumerate}
 
 \begin{table}[htpb]
 \centering
-\caption{Comprehensive Summary of Phase 1 Deliverables}
+\caption{Full summary of everything delivered for Phase 1.}
 \label{tab:final_summary}
 \vspace{2mm}
 \resizebox{\textwidth}{!}{
@@ -540,11 +540,11 @@ Total Estimated Tokens & \textbf{585,214,274} & \textbf{680,029,261} \\
 500M Token Requirement & \textbf{PASS} ($> 500\text{M}$) & \textbf{PASS} ($> 500\text{M}$) \\
 Manual Provenance Share & \textbf{26.5\%} & \textbf{23.0\%} \\
 $\ge 20\%$ Manual Floor & \textbf{PASS} ($\ge 20\%$) & \textbf{PASS} ($\ge 20\%$) \\
-Mean Fertility (Tokens/Word) & 1.272 & 1.360 \\
+Mean Fertility (Tokens/Word) & 1.271 & 1.359 \\
 Characters per Token (CPT) & 4.01 & 4.73 \\
 Held-Out UNK Rate & \textbf{0.0000\%} (0 tokens) & \textbf{0.0000\%} (0 tokens) \\
 Held-Out Byte-Fallback Rate & \textbf{0.0000\%} (0 tokens) & \textbf{0.0000\%} (0 tokens) \\
-Subword Shannon Entropy & 10.67 bits & 11.66 bits \\
+Subword Shannon Entropy & 10.67 bits & 11.67 bits \\
 Single-Token Retention Rate (STRR) & 3.5\% & 2.9\% \\
 Akshara Preservation Rate & 58.3\% & 74.5\% \\
 Devanagari Codepoint Coverage & 128 / 128 (100.0\%) & 128 / 128 (100.0\%) \\

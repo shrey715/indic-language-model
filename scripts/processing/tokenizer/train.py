@@ -22,12 +22,25 @@ Config choices, mapped to the standard five-stage tokenizer pipeline
     than NFC and could alter Devanagari compatibility characters in ways
     this project hasn't verified are safe -- identity avoids re-normalizing
     on top of normalization already done deliberately upstream.
-  - Pre-tokenizer: split_digits=True -- digit sequences split one digit per
-    token (not merged into arbitrary multi-digit chunks), matching modern
-    practice (GPT-4/Llama-class tokenizers all do this) for consistent
-    numeric handling. Added 2026-08-17 after review against a five-stage
-    tokenizer-pipeline framework flagged this as unset (defaulting to off);
-    every currently-shipped tokenizer was retrained after this was added.
+  - Pre-tokenizer: split_digits=True -- ensures every digit is its own
+    pre-tokenization boundary before BPE merge-learning starts (so a
+    document isn't handed to the merge learner with an entire multi-digit
+    number as one opaque starting unit), matching modern practice
+    (GPT-4/Llama-class tokenizers all do this). Correction (2026-08-18):
+    this project's own earlier description of the flag ("digit sequences
+    split one digit per token, not merged into arbitrary multi-digit
+    chunks") overstated what it guarantees, and was corrected only after
+    directly testing it, not just trusting the original description --
+    split_digits does NOT prevent BPE from later re-merging digits into
+    multi-digit pieces once training runs; it only affects the initial
+    pre-tokenization boundary. Confirmed directly: real Hindi text trained
+    with this exact config still learns pieces like "▁२०१९" (2019) and
+    "▁१०००" (1000), because dates/years/statistics are extremely common in
+    real news/Wikipedia text -- this is expected, desirable behavior (the
+    same thing GPT-4-class tokenizers do for common numbers), not a defect.
+    Added 2026-08-17 after review against a five-stage tokenizer-pipeline
+    framework flagged this as unset (defaulting to off); every
+    currently-shipped tokenizer was retrained after this was added.
   - Model: model_type="bpe" (not SentencePiece's default unigram-LM mode) --
     project requirement. character_coverage=1.0 (not SentencePiece's more
     common <1.0 for large-alphabet languages): combined with
@@ -244,8 +257,9 @@ def _write_base_alphabet_seed_file(tmp_dir: Path) -> Path:
     """
     seed_path = tmp_dir / "_base_alphabet_seed.txt"
     with open(seed_path, "w", encoding="utf-8") as f:
-        for _ in range(BASE_ALPHABET_SEED_REPEAT):
-            f.write(BASE_ALPHABET_SEED_TEXT + "\n")
+        for ch in BASE_ALPHABET_SEED_TEXT:
+            for _ in range(BASE_ALPHABET_SEED_REPEAT):
+                f.write(ch + "\n")
     return seed_path
 
 
