@@ -32,6 +32,7 @@ dependencies = [
     "easyocr>=1.7.2",
     "torchvision>=0.20",
     "fasttext>=0.9.3",
+    "wandb>=0.18",
     "kenlm",
 ]
 

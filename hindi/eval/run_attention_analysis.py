@@ -1,0 +1,71 @@
+"""
+run_attention_analysis.py (hindi.eval)
+
+Purpose: CLI entry point -- extracts attention weights from Hindi's trained
+checkpoint at early/middle/late layers for one held-out example sequence,
+computes per-head entropy/distance, and renders heatmap figures into
+report/phase2/figures/. Thin wrapper around scripts/eval/attention_metrics.py.
+
+Usage:
+    uv run hindi/eval/run_attention_analysis.py --checkpoint hindi/train/checkpoints/latest.pt
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_repo_root = Path(__file__).resolve()
+while not (_repo_root / "pyproject.toml").exists():
+    _repo_root = _repo_root.parent
+sys.path.insert(0, str(_repo_root))
+
+import argparse
+import json
+
+import sentencepiece as spm
+import torch
+
+from hindi.configs.config import LANG, get_model_config, get_paths
+from scripts.common.checkpoint import load_checkpoint
+from scripts.common.paths import get_repo_root
+from scripts.eval.attention_metrics import extract_and_plot
+from scripts.model.transformer import MonolingualDecoderLM
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Extract attention entropy/distance + heatmaps for Hindi.")
+    parser.add_argument("--checkpoint", type=Path, default=None, help="Defaults to hindi/train/checkpoints/latest.pt")
+    parser.add_argument("--device", default="cuda:0")
+    args = parser.parse_args()
+
+    paths = get_paths()
+    checkpoint_path = args.checkpoint or (paths["checkpoint_dir"] / "latest.pt")
+
+    model_config = get_model_config()
+    model = MonolingualDecoderLM(model_config).to(args.device)
+    load_checkpoint(checkpoint_path, model, map_location=args.device)
+    model.eval()
+
+    tokenizer = spm.SentencePieceProcessor(model_file=str(paths["tokenizer_model"]))
+    with open(paths["test_jsonl"], "r", encoding="utf-8") as f:
+        example_text = json.loads(f.readline())["text"]
+    ids = tokenizer.encode(example_text, out_type=int)[: model_config.max_seq_len]
+    idx = torch.tensor([ids], dtype=torch.long, device=args.device)
+
+    out_path = get_repo_root() / "report" / "phase2" / "figures" / f"{LANG}_attention_heatmaps.png"
+    results = extract_and_plot(model, idx, out_path)
+
+    summary = {}
+    for layer, (entropy, distance) in results.items():
+        summary[f"layer_{layer}"] = {"entropy_per_head": entropy.tolist(), "distance_per_head": distance.tolist()}
+        print(f"[{LANG.upper()}] layer {layer}: entropy={entropy.tolist()} distance={distance.tolist()}")
+
+    summary_path = get_repo_root() / LANG / "eval" / "attention_summary.json"
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"[{LANG.upper()}] heatmaps: {out_path}, summary: {summary_path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,83 @@
+"""
+pretrain.py (hindi.train)
+
+Purpose: CLI entry point -- pretrains Hindi's decoder-only Transformer LM on
+its own binarized corpus, independent of Nepali's (own weights, own
+optimizer state, own checkpoints, own GPU process). Thin wrapper around the
+shared training loop in scripts/train/pretrain.py.
+
+max_steps defaults to a corpus-derived recommendation (see
+scripts.train.pretrain.recommend_max_steps) read from
+hindi/data/binarized/meta.json, written by hindi/train/binarize.py -- run
+that first. --max-steps overrides it (used for the smoke test).
+
+--ablation-no-pos-emb trains the bonus no-positional-embedding variant into
+a separate checkpoint dir, reusing this same script and the same shared
+training loop -- see scripts/model/transformer.py's ModelConfig.use_pos_emb.
+
+Usage:
+    uv run hindi/train/pretrain.py --device cuda:0
+    uv run hindi/train/pretrain.py --device cuda:0 --max-steps 50   # smoke test
+    uv run hindi/train/pretrain.py --device cuda:0 --resume-from hindi/train/checkpoints/latest.pt
+    uv run hindi/train/pretrain.py --device cuda:0 --ablation-no-pos-emb
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+_repo_root = Path(__file__).resolve()
+while not (_repo_root / "pyproject.toml").exists():
+    _repo_root = _repo_root.parent
+sys.path.insert(0, str(_repo_root))
+
+import argparse
+import json
+
+from hindi.configs.config import LANG, get_model_config, get_paths, get_train_config
+from scripts.train.pretrain import recommend_max_steps, run_training
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Pretrain Hindi's decoder-only Transformer LM.")
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--resume-from", type=Path, default=None)
+    parser.add_argument("--max-steps", type=int, default=None, help="Override the corpus-derived step budget (e.g. for a smoke test).")
+    parser.add_argument("--ablation-no-pos-emb", action="store_true", help="Bonus: train without learned positional embeddings, into a separate checkpoint dir.")
+    parser.add_argument("--no-wandb", action="store_true", help="Skip wandb logging (local metrics.jsonl/run.log still written).")
+    args = parser.parse_args()
+
+    paths = get_paths()
+    model_config = get_model_config()
+    model_config.use_pos_emb = not args.ablation_no_pos_emb
+
+    max_steps = args.max_steps
+    if max_steps is None:
+        if paths["meta_json"].exists():
+            meta = json.loads(paths["meta_json"].read_text(encoding="utf-8"))
+            n_train_tokens = meta["splits"]["train"]["n_tokens"]
+            train_config_for_budget = get_train_config()
+            max_steps = recommend_max_steps(n_train_tokens, model_config, train_config_for_budget)
+            print(f"[{LANG.upper()}] corpus-derived max_steps={max_steps:,} (from {paths['meta_json']})")
+        else:
+            print(f"[{LANG.upper()}] {paths['meta_json']} not found -- run hindi/train/binarize.py first. Using TrainConfig default max_steps.")
+
+    train_config = get_train_config(max_steps=max_steps)
+
+    checkpoint_dir = paths["checkpoint_dir"]
+    log_dir = paths["log_dir"]
+    if args.ablation_no_pos_emb:
+        checkpoint_dir = checkpoint_dir.with_name(checkpoint_dir.name + "_no_pos_emb")
+        log_dir = log_dir.with_name(log_dir.name + "_no_pos_emb")
+
+    run_training(
+        model_config, train_config,
+        data_dir=paths["binarized_dir"], checkpoint_dir=checkpoint_dir, log_dir=log_dir,
+        lang=LANG, device=args.device, resume_from=args.resume_from, use_wandb=not args.no_wandb,
+        run_variant="no_pos_emb" if args.ablation_no_pos_emb else "main",
+    )
+
+
+if __name__ == "__main__":
+    main()

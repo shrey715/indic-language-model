@@ -18,9 +18,17 @@ hindi/data
 nepali/data
 *.arpa
 *.binary
+# Phase 2 checkpoints and training logs -- also symlinks to ssd_scratch
+# (multi-hour training runs write here continuously), same trailing-slash
+# pitfall as hindi/data/nepali/data above.
+hindi/train/checkpoints
+nepali/train/checkpoints
+hindi/train/logs
+nepali/train/logs
 # No trailing slash -- also a symlink to ssd_scratch (Wikipedia/etc. dump
 # cache), not a real directory; same trailing-slash pitfall as above.
 scripts/collection/cache
+wandb
 
 # LaTeX build artifacts (report/phase*/*.tex sources and compiled .pdf stay tracked)
 *.aux
