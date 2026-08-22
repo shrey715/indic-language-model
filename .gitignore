@@ -28,11 +28,22 @@ nepali/data
 # itself is a scratch-backed symlink.
 hindi/train/checkpoints
 nepali/train/checkpoints
-# Bonus no-positional-embedding ablation checkpoints -- real (non-symlinked)
-# directories on home2, not ssd_scratch, but still large .pt files that
-# don't belong in git, same reasoning as the main checkpoints above.
+# Bonus no-positional-embedding ablation checkpoints -- also symlinks to
+# ssd_scratch now (moved there to free ~13GB off home2), same reasoning and
+# trailing-slash pitfall as the main checkpoints above.
 hindi/train/checkpoints_no_pos_emb
 nepali/train/checkpoints_no_pos_emb
+# Tokenizer .model/.vocab files -- real (non-symlinked) directories, but
+# duplicated on the public HF repo (all 5 swept vocab sizes, both languages,
+# verified byte-identical) since Phase 1, so tracking them here too was pure
+# git-object bloat for no benefit. Untracked 2026-08-23 (git rm --cached,
+# not a history rewrite -- already-pushed commits are unchanged, this only
+# stops future growth). train_tokenizer.py itself stays tracked, it's a
+# sibling file, not under models/.
+hindi/tokenizer/models/*.model
+hindi/tokenizer/models/*.vocab
+nepali/tokenizer/models/*.model
+nepali/tokenizer/models/*.vocab
 # No trailing slash -- also a symlink to ssd_scratch (Wikipedia/etc. dump
 # cache), not a real directory; same trailing-slash pitfall as above.
 scripts/collection/cache
