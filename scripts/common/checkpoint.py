@@ -86,6 +86,21 @@ def save_checkpoint(
     torch.save(state, path)
 
 
+def peek_checkpoint_config(path: Path) -> dict[str, Any]:
+    """
+    Purpose: Read just a checkpoint's stored config dict, without needing a
+        pre-built model to load weights into -- lets a caller pick the right
+        ModelConfig (e.g. use_pos_emb) *before* constructing the model, so it
+        doesn't have to already know which architecture variant produced a
+        given checkpoint (e.g. the bonus no-positional-embedding ablation).
+    Parameters:
+        path: Checkpoint .pt path.
+    Return: The checkpoint's config dict (empty if none was saved).
+    """
+    checkpoint = torch.load(path, map_location="cpu", weights_only=False)
+    return checkpoint.get("config", {})
+
+
 def load_checkpoint(
     path: Path,
     model: torch.nn.Module,

@@ -27,7 +27,11 @@ sys.path.insert(0, str(_repo_root))
 import json
 from dataclasses import dataclass
 
+import torch
+
 from scripts.common.paths import get_repo_root
+from scripts.model.transformer import ModelConfig
+from scripts.train.pretrain import TrainConfig, compute_tokens_per_step
 
 LANGS = ["hindi", "nepali"]
 
@@ -43,6 +47,56 @@ class ResourceSummary:
     final_val_loss: float | None
     n_train_tokens: int
     effective_epochs: float
+    world_size: int
+
+
+def _read_checkpoint_config(checkpoint_dir: Path) -> dict:
+    """
+    Purpose: Read latest.pt's saved config dict -- source of both world_size
+        (so "GPU-hours" can be wall_clock_hours * world_size rather than
+        silently assuming 1, which understates true compute cost for a
+        multi-GPU DDP run) and the batch/grad-accum fields needed to
+        recompute tokens_per_step the same way training itself did.
+    Parameters:
+        checkpoint_dir: <lang>/train/checkpoints/.
+    Return: The checkpoint's config dict (empty if no checkpoint exists yet).
+    """
+    latest_path = checkpoint_dir / "latest.pt"
+    if not latest_path.exists():
+        return {}
+    checkpoint = torch.load(latest_path, map_location="cpu", weights_only=False)
+    return checkpoint.get("config", {})
+
+
+def _wall_clock_hours_across_segments(train_records: list[dict]) -> float:
+    """
+    Purpose: Sum wall-clock time across every process segment a run went
+        through, not just the single largest wall_clock_s value. Each
+        process (the original launch, and any --resume-from relaunch after
+        an interruption) resets its own elapsed-time counter to ~0 at
+        start, so metrics.jsonl's wall_clock_s field is only monotonically
+        increasing *within* one process's records -- a plain max() over the
+        whole file silently picks up just one segment's peak (usually the
+        first, interrupted one) and drops every other segment's time
+        entirely, understating true wall-clock cost for any run that was
+        ever interrupted and resumed.
+    Parameters:
+        train_records: metrics.jsonl records with a "train_loss" key, in
+            file order (== chronological order, since it's append-only).
+    Return: Total wall-clock hours summed across all segments.
+    """
+    total_seconds = 0.0
+    segment_peak = 0.0
+    prev_wall_clock_s = None
+    for r in train_records:
+        wall_clock_s = r.get("wall_clock_s", 0.0)
+        if prev_wall_clock_s is not None and wall_clock_s < prev_wall_clock_s:
+            total_seconds += segment_peak
+            segment_peak = 0.0
+        segment_peak = max(segment_peak, wall_clock_s)
+        prev_wall_clock_s = wall_clock_s
+    total_seconds += segment_peak
+    return total_seconds / 3600
 
 
 def _load_metrics(metrics_path: Path) -> list[dict]:
@@ -71,7 +125,7 @@ def summarize_language(lang: str, repo_root: Path) -> ResourceSummary | None:
     val_records = [r for r in records if "val_loss" in r]
 
     total_steps = max(r["step"] for r in train_records) + 1 if train_records else 0
-    wall_clock_hours = max((r.get("wall_clock_s", 0) for r in train_records), default=0.0) / 3600
+    wall_clock_hours = _wall_clock_hours_across_segments(train_records)
     avg_tokens_per_sec = (
         sum(r["tokens_per_sec"] for r in train_records) / len(train_records) if train_records else 0.0
     )
@@ -79,18 +133,25 @@ def summarize_language(lang: str, repo_root: Path) -> ResourceSummary | None:
     final_train_loss = train_records[-1]["train_loss"] if train_records else None
     final_val_loss = val_records[-1]["val_loss"] if val_records else None
 
+    config = _read_checkpoint_config(repo_root / lang / "train" / "checkpoints")
+    world_size = config.get("world_size", 1)
+
     meta_path = repo_root / lang / "data" / "binarized" / "meta.json"
     n_train_tokens = 0
     effective_epochs = 0.0
-    if meta_path.exists():
+    if meta_path.exists() and config:
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
         n_train_tokens = meta["splits"]["train"]["n_tokens"]
-        if train_records and n_train_tokens > 0:
-            # tokens_per_sec is cumulative (tokens_seen / elapsed since run start), so
-            # tokens_per_sec * wall_clock_s recovers total tokens seen at the last record.
-            last = train_records[-1]
-            tokens_seen = last.get("tokens_per_sec", 0.0) * last.get("wall_clock_s", 0.0)
-            effective_epochs = tokens_seen / n_train_tokens
+        if total_steps > 0 and n_train_tokens > 0:
+            # total_steps (from the checkpoint's own step counter) is correct
+            # across a resume, unlike deriving "tokens seen" from the last
+            # metrics.jsonl record's tokens_per_sec * wall_clock_s -- those
+            # both reset when a process resumes, so that trick silently
+            # recovers only the *resumed segment's* tokens, not the true total.
+            model_config = ModelConfig(**{k: v for k, v in config.items() if k in ModelConfig.__dataclass_fields__})
+            train_config = TrainConfig(**{k: v for k, v in config.items() if k in TrainConfig.__dataclass_fields__})
+            tokens_per_step = compute_tokens_per_step(model_config, train_config, world_size)
+            effective_epochs = (total_steps * tokens_per_step) / n_train_tokens
 
     return ResourceSummary(
         lang=lang,
@@ -102,6 +163,7 @@ def summarize_language(lang: str, repo_root: Path) -> ResourceSummary | None:
         final_val_loss=final_val_loss,
         n_train_tokens=n_train_tokens,
         effective_epochs=effective_epochs,
+        world_size=world_size,
     )
 
 
@@ -114,16 +176,18 @@ def render_comparison_table(summaries: list[ResourceSummary]) -> str:
     sep = "|---" * (len(summaries) + 1) + "|"
     rows = [
         ("Total steps", lambda s: f"{s.total_steps:,}"),
+        ("GPUs used (DDP world size)", lambda s: f"{s.world_size}"),
         ("Wall-clock (hours)", lambda s: f"{s.wall_clock_hours:.2f}"),
-        ("Avg tokens/sec", lambda s: f"{s.avg_tokens_per_sec:,.0f}"),
-        ("Peak GPU memory (MB)", lambda s: f"{s.peak_gpu_mem_mb:,.0f}"),
+        ("GPU-hours", lambda s: f"{s.wall_clock_hours * s.world_size:.2f}"),
+        ("Avg tokens/sec (aggregate)", lambda s: f"{s.avg_tokens_per_sec:,.0f}"),
+        ("Peak GPU memory (MB, per GPU)", lambda s: f"{s.peak_gpu_mem_mb:,.0f}"),
         ("Train corpus tokens", lambda s: f"{s.n_train_tokens:,}"),
         ("Effective epochs run", lambda s: f"{s.effective_epochs:.3f}"),
         ("Final train loss", lambda s: f"{s.final_train_loss:.4f}" if s.final_train_loss is not None else "n/a"),
         ("Final val loss", lambda s: f"{s.final_val_loss:.4f}" if s.final_val_loss is not None else "n/a"),
         (
             "Loss / GPU-hour",
-            lambda s: f"{(s.final_train_loss / s.wall_clock_hours):.4f}" if s.final_train_loss is not None and s.wall_clock_hours > 0 else "n/a",
+            lambda s: f"{(s.final_train_loss / (s.wall_clock_hours * s.world_size)):.4f}" if s.final_train_loss is not None and s.wall_clock_hours > 0 else "n/a",
         ),
     ]
     lines = [header, sep]

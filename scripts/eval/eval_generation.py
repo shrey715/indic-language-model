@@ -27,7 +27,6 @@ from dataclasses import dataclass, field
 import sacrebleu
 import sentencepiece as spm
 import torch
-from rouge_score import rouge_scorer
 
 from scripts.model.transformer import MonolingualDecoderLM
 
@@ -60,6 +59,38 @@ def distinct_n(tokens: list[str], n: int) -> float:
     if not tokens:
         return 0.0
     return len(set(_ngrams(tokens, n))) / len(tokens)
+
+
+def rouge_l_fmeasure(reference: str, hypothesis: str) -> float:
+    """
+    Purpose: ROUGE-L F-measure (LCS-based) computed on whitespace-split
+        words, not Google's rouge_score library. That library's default
+        tokenizer regex-filters to `[a-z0-9]` before scoring, which drops
+        every Devanagari character and silently scores every Hindi/Nepali
+        pair as 0.0 (empty-vs-empty LCS) rather than raising -- confirmed by
+        inspecting rouge_score/tokenize.py directly. A custom tokenizer
+        argument would dodge that, but the library's optional stemming is
+        also Latin-script-only, so it's simpler and more transparent to
+        implement the (genuinely small) LCS-F1 computation directly.
+    """
+    ref_tokens, hyp_tokens = reference.split(), hypothesis.split()
+    if not ref_tokens or not hyp_tokens:
+        return 0.0
+
+    dp = [[0] * (len(hyp_tokens) + 1) for _ in range(len(ref_tokens) + 1)]
+    for i in range(1, len(ref_tokens) + 1):
+        for j in range(1, len(hyp_tokens) + 1):
+            if ref_tokens[i - 1] == hyp_tokens[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+    lcs = dp[-1][-1]
+
+    precision = lcs / len(hyp_tokens)
+    recall = lcs / len(ref_tokens)
+    if precision + recall == 0:
+        return 0.0
+    return 2 * precision * recall / (precision + recall)
 
 
 @dataclass
@@ -124,7 +155,6 @@ def run_generation_eval(
         temperature.
     """
     docs = _load_held_out_docs(test_jsonl_path, tokenizer, n_docs, min_tokens=prompt_tokens + continuation_tokens)
-    rouge = rouge_scorer.RougeScorer(["rougeL"], use_stemmer=False)
 
     all_samples: list[GenerationSample] = []
     metrics_by_temperature: dict[str, dict[str, float]] = {}
@@ -152,8 +182,8 @@ def run_generation_eval(
             all_gen_word_tokens.extend(generated_text.split())
 
         bleu = sacrebleu.corpus_bleu(hyps, [refs], tokenize="none")
-        chrf = sacrebleu.corpus_chrf(hyps, [refs])
-        rouge_l_scores = [rouge.score(ref, hyp)["rougeL"].fmeasure for ref, hyp in zip(refs, hyps)]
+        chrf = sacrebleu.corpus_chrf(hyps, [refs], word_order=2)
+        rouge_l_scores = [rouge_l_fmeasure(ref, hyp) for ref, hyp in zip(refs, hyps)]
         mean_rouge_l = sum(rouge_l_scores) / len(rouge_l_scores) if rouge_l_scores else 0.0
 
         metrics_by_temperature[label] = {

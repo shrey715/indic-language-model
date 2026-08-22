@@ -13,10 +13,16 @@
 #                                         on both GPUs. Exits printing the
 #                                         exact commands to launch full
 #                                         training -- does NOT launch them.
-#   pipelines/phase2.sh --launch-training   starts both full pretraining
-#                                         runs detached (nohup), one per GPU.
-#                                         Run this by hand, only when ready
-#                                         to commit multi-hour GPU time.
+#   pipelines/phase2.sh --launch-training [EPOCHS]   starts both full
+#                                         pretraining runs detached (nohup),
+#                                         2 GPUs/language via DistributedData-
+#                                         Parallel (torchrun) -- Hindi on
+#                                         physical GPUs 0,1, Nepali on 2,3.
+#                                         EPOCHS (default 1) is the target
+#                                         number of full passes over each
+#                                         language's own corpus. Run this by
+#                                         hand, only when ready to commit
+#                                         multi-hour GPU time on 4 GPUs.
 #   pipelines/phase2.sh --post-training      run once both trainings are
 #                                         confirmed done: evaluation,
 #                                         attention analysis, resource
@@ -25,6 +31,7 @@
 # Usage:
 #   pipelines/phase2.sh
 #   pipelines/phase2.sh --launch-training
+#   pipelines/phase2.sh --launch-training 4
 #   pipelines/phase2.sh --post-training
 
 set -euo pipefail
@@ -50,16 +57,19 @@ run_step() {
 }
 
 if [[ "$MODE" == "--launch-training" ]]; then
-    echo "Launching full pretraining runs, detached (nohup), one per GPU."
-    nohup uv run hindi/train/pretrain.py --device cuda:0 \
+    EPOCHS="${2:-1}"
+    echo "Launching full pretraining runs, detached (nohup), 2 GPUs/language via DDP (torchrun), $EPOCHS epoch(s)."
+    CUDA_VISIBLE_DEVICES=0,1 nohup uv run torchrun --standalone --nproc_per_node=2 \
+        hindi/train/pretrain.py --epochs "$EPOCHS" \
         > "$LOG_DIR/06_pretrain_hindi.log" 2>&1 &
     disown
-    nohup uv run nepali/train/pretrain.py --device cuda:1 \
+    CUDA_VISIBLE_DEVICES=2,3 nohup uv run torchrun --standalone --nproc_per_node=2 \
+        nepali/train/pretrain.py --epochs "$EPOCHS" \
         > "$LOG_DIR/07_pretrain_nepali.log" 2>&1 &
     disown
     echo "Launched. Monitor with:"
     echo "  tail -f $LOG_DIR/06_pretrain_hindi.log $LOG_DIR/07_pretrain_nepali.log"
-    echo "Resume an interrupted run with: uv run <lang>/train/pretrain.py --device <cuda:N> --resume-from <lang>/train/checkpoints/latest.pt"
+    echo "Resume an interrupted run with: CUDA_VISIBLE_DEVICES=<0,1|2,3> uv run torchrun --standalone --nproc_per_node=2 <lang>/train/pretrain.py --epochs $EPOCHS --resume-from <lang>/train/checkpoints/latest.pt"
     exit 0
 fi
 
@@ -70,6 +80,8 @@ if [[ "$MODE" == "--post-training" ]]; then
     run_step "11_attention_analysis_nepali" uv run nepali/eval/run_attention_analysis.py
     run_step "12_resource_comparison" uv run scripts/eval/resource_comparison.py
     run_step "13_figures" uv run scripts/processing/phase2_figs.py
+    run_step "14_example_attention_hindi" uv run hindi/eval/run_example_attention.py
+    run_step "15_example_attention_nepali" uv run nepali/eval/run_example_attention.py
 
     STATUS_LOG="$LOG_DIR/00_status_summary.log"
     {

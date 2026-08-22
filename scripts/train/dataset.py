@@ -40,6 +40,7 @@ while not (_repo_root / "pyproject.toml").exists():
 sys.path.insert(0, str(_repo_root))
 
 import json
+import os
 import time
 from dataclasses import dataclass
 
@@ -51,6 +52,7 @@ import torch
 # with room to spare for the production |V|=8192 tokenizer.
 DTYPE = np.uint16
 BINARIZE_LOG_EVERY = 200_000  # documents
+BINARIZE_CHUNK_DOCS = 50_000  # documents per batch-encode call; divides BINARIZE_LOG_EVERY evenly
 
 
 @dataclass
@@ -70,8 +72,23 @@ def binarize_split(jsonl_path: Path, tokenizer_model_path: Path, out_bin_path: P
     """
     Purpose: Tokenize every document in a cleaned split JSONL with the
         language's trained SentencePiece tokenizer and write the
-        concatenated token ids as a flat uint16 np.memmap (see module
+        concatenated token ids as a flat uint16 binary shard (see module
         docstring for the no-separator document-boundary decision).
+
+        Single pass, streamed in chunks of BINARIZE_CHUNK_DOCS documents:
+        each chunk is batch-encoded with SentencePiece's own multi-threaded
+        encode() (real C++ threads, not GIL-bound -- a genuine multi-core
+        speedup, not just fewer Python calls), then its token ids are
+        written straight to out_bin_path and dropped from memory. This
+        needs no upfront token-count pass: unlike np.memmap's write mode, a
+        plain binary file doesn't require its final size in advance, and
+        the read side (PackedTextDataset / get_batch) already opens the
+        result via np.memmap(..., mode="r") with no shape argument, which
+        infers the array length from the file's byte size -- so this is a
+        drop-in replacement for the old two-pass version, no downstream
+        changes needed, at roughly half the tokenization work (every
+        document used to be encoded once to count tokens, then again to
+        write them).
     Parameters:
         jsonl_path: Path to a cleaned {train,val,test}.jsonl.
         tokenizer_model_path: Path to the language's chosen .model file
@@ -81,48 +98,43 @@ def binarize_split(jsonl_path: Path, tokenizer_model_path: Path, out_bin_path: P
     """
     sp = spm.SentencePieceProcessor(model_file=str(tokenizer_model_path))
     out_bin_path.parent.mkdir(parents=True, exist_ok=True)
+    num_threads = os.cpu_count() or 1
 
-    # Two passes: first tally total token count so the memmap can be
-    # allocated at its final size up front (a single flat array, not a
-    # list-of-arrays concatenation, which would double peak memory at this
-    # corpus scale), second pass fills it in.
     n_docs = 0
     n_tokens = 0
     n_bytes = 0
-    with open(jsonl_path, "r", encoding="utf-8") as f:
-        for line in f:
+
+    def flush_chunk(texts: list[str], out_f) -> None:
+        nonlocal n_docs, n_tokens, n_bytes
+        ids_batch = sp.encode(texts, out_type=int, num_threads=num_threads)
+        chunk_tokens = sum(len(ids) for ids in ids_batch)
+        flat = np.fromiter((tok_id for ids in ids_batch for tok_id in ids), dtype=DTYPE, count=chunk_tokens)
+        out_f.write(flat.tobytes())
+        n_docs += len(texts)
+        n_tokens += chunk_tokens
+        n_bytes += sum(len(t.encode("utf-8")) for t in texts)
+
+    with open(jsonl_path, "r", encoding="utf-8") as f_in, open(out_bin_path, "wb") as f_out:
+        chunk: list[str] = []
+        for line in f_in:
             line = line.strip()
             if not line:
                 continue
             text = json.loads(line).get("text", "")
             if not text:
                 continue
-            n_tokens += len(sp.encode(text, out_type=int))
-            n_bytes += len(text.encode("utf-8"))
-            n_docs += 1
-            if n_docs % BINARIZE_LOG_EVERY == 0:
-                print(f"  [pass 1/2] {n_docs:,} docs scanned, {n_tokens:,} tokens so far...")
+            chunk.append(text)
+            if len(chunk) >= BINARIZE_CHUNK_DOCS:
+                flush_chunk(chunk, f_out)
+                chunk = []
+                if n_docs % BINARIZE_LOG_EVERY == 0:
+                    print(f"  {n_docs:,} docs tokenized, {n_tokens:,} tokens so far...")
+        if chunk:
+            flush_chunk(chunk, f_out)
 
-    arr = np.memmap(out_bin_path, dtype=DTYPE, mode="w+", shape=(n_tokens,))
-    write_pos = 0
-    written_docs = 0
-    with open(jsonl_path, "r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            text = json.loads(line).get("text", "")
-            if not text:
-                continue
-            ids = sp.encode(text, out_type=int)
-            arr[write_pos : write_pos + len(ids)] = ids
-            write_pos += len(ids)
-            written_docs += 1
-            if written_docs % BINARIZE_LOG_EVERY == 0:
-                print(f"  [pass 2/2] {written_docs:,} docs written, {write_pos:,} tokens so far...")
-    arr.flush()
-
-    assert write_pos == n_tokens, f"token count mismatch: expected {n_tokens}, wrote {write_pos}"
+    written_bytes = out_bin_path.stat().st_size
+    expected_bytes = n_tokens * np.dtype(DTYPE).itemsize
+    assert written_bytes == expected_bytes, f"binarized file size mismatch: expected {expected_bytes} bytes for {n_tokens} tokens, wrote {written_bytes}"
 
     return BinarizeStats(n_docs=n_docs, n_tokens=n_tokens, n_bytes=n_bytes, out_path=out_bin_path)
 

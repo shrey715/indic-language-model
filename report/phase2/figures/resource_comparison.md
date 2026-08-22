@@ -1,11 +1,13 @@
 | Metric | Hindi | Nepali |
 |---|---|---|
-| Total steps | 17,963 | 22,462 |
-| Wall-clock (hours) | 1.96 | 2.44 |
-| Avg tokens/sec | 83,102 | 83,543 |
-| Peak GPU memory (MB) | 4,020 | 4,020 |
+| Total steps | 71,851 | 89,845 |
+| GPUs used (DDP world size) | 2 | 2 |
+| Wall-clock (hours) | 3.98 | 5.02 |
+| GPU-hours | 7.96 | 10.04 |
+| Avg tokens/sec (aggregate) | 164,726 | 163,663 |
+| Peak GPU memory (MB, per GPU) | 7,563 | 7,563 |
 | Train corpus tokens | 588,603,045 | 736,008,893 |
-| Effective epochs run | 1.000 | 1.000 |
-| Final train loss | 3.2004 | 3.4593 |
-| Final val loss | 3.2062 | 3.3229 |
-| Loss / GPU-hour | 1.6302 | 1.4156 |
+| Effective epochs run | 4.000 | 4.000 |
+| Final train loss | 3.0631 | 3.3017 |
+| Final val loss | 3.0690 | 3.1695 |
+| Loss / GPU-hour | 0.3848 | 0.3288 |
