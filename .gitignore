@@ -18,13 +18,21 @@ hindi/data
 nepali/data
 *.arpa
 *.binary
-# Phase 2 checkpoints and training logs -- also symlinks to ssd_scratch
-# (multi-hour training runs write here continuously), same trailing-slash
-# pitfall as hindi/data/nepali/data above.
+# Phase 2 checkpoints -- also symlinks to ssd_scratch (multi-hour training
+# runs write here continuously, and checkpoints are large .pt files), same
+# trailing-slash pitfall as hindi/data/nepali/data above. Training *logs*
+# (<lang>/train/logs*/{run.log,metrics.jsonl}) are deliberately NOT excluded
+# here -- see the *.log negation exceptions below -- they're small text/jsonl
+# files and are the actual reproducible artifacts this project's report and
+# figures are drawn from, so they belong in git even though the directory
+# itself is a scratch-backed symlink.
 hindi/train/checkpoints
 nepali/train/checkpoints
-hindi/train/logs
-nepali/train/logs
+# Bonus no-positional-embedding ablation checkpoints -- real (non-symlinked)
+# directories on home2, not ssd_scratch, but still large .pt files that
+# don't belong in git, same reasoning as the main checkpoints above.
+hindi/train/checkpoints_no_pos_emb
+nepali/train/checkpoints_no_pos_emb
 # No trailing slash -- also a symlink to ssd_scratch (Wikipedia/etc. dump
 # cache), not a real directory; same trailing-slash pitfall as above.
 scripts/collection/cache
@@ -101,6 +109,14 @@ cover/
 
 # Django stuff:
 *.log
+# Exceptions to the blanket *.log rule above: Phase 2's actual training run
+# logs (main + the bonus no-positional-embedding ablation variant), the
+# reproducible artifacts this project's report/figures are drawn from --
+# small text files, unlike the checkpoints/data they sit next to.
+!hindi/train/logs/run.log
+!nepali/train/logs/run.log
+!hindi/train/logs_no_pos_emb/run.log
+!nepali/train/logs_no_pos_emb/run.log
 local_settings.py
 db.sqlite3
 db.sqlite3-journal
