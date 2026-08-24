@@ -33,6 +33,7 @@ dependencies = [
     "fasttext>=0.9.3",
     "wandb>=0.18",
     "kenlm",
+    "gradio>=4.44",
 ]
 
 [dependency-groups]
