@@ -44,6 +44,10 @@ def repetition_n(tokens: list[str], n: int = 4) -> float:
     """
     Purpose: Fraction of generated n-grams that are duplicates of another
         n-gram in the same text -- higher means more repetitive generation.
+    Parameters:
+        tokens: Whitespace-split generated tokens (pooled across samples).
+        n: N-gram order.
+    Return: Duplicate fraction in [0, 1] (0.0 if fewer than n tokens).
     """
     grams = _ngrams(tokens, n)
     if not grams:
@@ -55,6 +59,10 @@ def distinct_n(tokens: list[str], n: int) -> float:
     """
     Purpose: Ratio of unique n-grams to total generated tokens (Li et al.
         2016 definition) -- higher means more lexically diverse generation.
+    Parameters:
+        tokens: Whitespace-split generated tokens (pooled across samples).
+        n: N-gram order.
+    Return: Distinct-n ratio in [0, 1] (0.0 for empty input).
     """
     if not tokens:
         return 0.0
@@ -72,6 +80,11 @@ def rouge_l_fmeasure(reference: str, hypothesis: str) -> float:
         argument would dodge that, but the library's optional stemming is
         also Latin-script-only, so it's simpler and more transparent to
         implement the (genuinely small) LCS-F1 computation directly.
+    Parameters:
+        reference: Ground-truth continuation text.
+        hypothesis: Generated continuation text.
+    Return: LCS-based F-measure in [0, 1] (0.0 if either string is empty
+        after whitespace splitting).
     """
     ref_tokens, hyp_tokens = reference.split(), hypothesis.split()
     if not ref_tokens or not hyp_tokens:
@@ -95,6 +108,11 @@ def rouge_l_fmeasure(reference: str, hypothesis: str) -> float:
 
 @dataclass
 class GenerationSample:
+    """
+    Purpose: One generated sample -- prompt, ground-truth continuation, and
+        the model's actual continuation, at a given sampling temperature.
+    """
+
     prompt_text: str
     reference_text: str
     generated_text: str
@@ -103,6 +121,11 @@ class GenerationSample:
 
 @dataclass
 class GenerationEvalResult:
+    """
+    Purpose: Full output of run_generation_eval -- every individual sample
+        plus aggregated metrics per temperature setting.
+    """
+
     samples: list[GenerationSample]
     metrics_by_temperature: dict[str, dict[str, float]] = field(default_factory=dict)
 
@@ -111,6 +134,12 @@ def _load_held_out_docs(jsonl_path: Path, tokenizer: spm.SentencePieceProcessor,
     """
     Purpose: Load n_docs documents from a held-out split with at least
         min_tokens tokens each (enough for a prompt + reference continuation).
+    Parameters:
+        jsonl_path: Path to a held-out {val,test}.jsonl.
+        tokenizer: The language's SentencePieceProcessor.
+        n_docs: Number of qualifying documents to collect.
+        min_tokens: Minimum token count a document must have to qualify.
+    Return: List of token-id lists, one per qualifying document.
     """
     docs = []
     with open(jsonl_path, "r", encoding="utf-8") as f:

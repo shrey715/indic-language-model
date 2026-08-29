@@ -19,6 +19,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -62,6 +63,30 @@ def compute_attention_metrics(attn_weights: torch.Tensor) -> tuple[torch.Tensor,
     avg_dist = (attn_weights * dist_matrix).sum(dim=-1).mean(dim=(0, 2))  # (h,)
 
     return avg_entropy, avg_dist
+
+
+def load_example_document(jsonl_path: Path, tokenizer: spm.SentencePieceProcessor, min_tokens: int) -> list[int]:
+    """
+    Purpose: Find the first held-out document with at least min_tokens
+        tokens, so the position-indexed heatmap figure actually spans the
+        full context window instead of whatever length the first line in
+        the file happens to be (which is frequently much shorter).
+    Parameters:
+        jsonl_path: Path to a held-out {val,test}.jsonl.
+        tokenizer: The language's SentencePieceProcessor.
+        min_tokens: Minimum token count the returned document must have.
+    Return: Token ids, truncated to exactly min_tokens.
+    Raises: ValueError if no document in the file reaches min_tokens.
+    """
+    with open(jsonl_path, "r", encoding="utf-8") as f:
+        for line in f:
+            text = json.loads(line).get("text", "")
+            if not text:
+                continue
+            ids = tokenizer.encode(text, out_type=int)
+            if len(ids) >= min_tokens:
+                return ids[:min_tokens]
+    raise ValueError(f"No document with >= {min_tokens} tokens found in {jsonl_path}")
 
 
 def extract_layer_attention(model: MonolingualDecoderLM, idx: torch.Tensor, layer: int) -> torch.Tensor:
@@ -108,33 +133,53 @@ def plot_head_heatmap(attn_weights: torch.Tensor, head: int, layer: int, ax: plt
     ax.set_ylabel("query position")
 
 
-def extract_and_plot(model: MonolingualDecoderLM, idx: torch.Tensor, out_path: Path, layers: tuple[int, ...] = EARLY_MIDDLE_LATE_LAYERS, heads_to_show: int = 4) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
+def extract_and_plot(
+    model: MonolingualDecoderLM, idx: torch.Tensor, out_path: Path, layers: tuple[int, ...] = EARLY_MIDDLE_LATE_LAYERS, heads_to_show: int | None = None, heads_per_row: int = 4
+) -> dict[int, tuple[torch.Tensor, torch.Tensor]]:
     """
     Purpose: For each layer in `layers`, extract attention weights for one
         example sequence, compute per-head entropy/distance, and render a
-        heatmap figure for the first `heads_to_show` heads.
+        heatmap figure for the first `heads_to_show` heads (wrapped at
+        `heads_per_row` heads per row so per-panel size stays legible
+        regardless of how many heads the model has).
     Parameters:
         model: Loaded MonolingualDecoderLM in eval mode.
         idx: (1, T) token ids for the example sequence to visualize.
         out_path: Destination .png path for the combined figure.
         layers: Which layers to extract (default: early/middle/late).
-        heads_to_show: Number of heads to render per layer (all heads are
-            still included in the returned entropy/distance summary).
+        heads_to_show: Number of heads to render per layer. Defaults to
+            every head the model has (attn_weights.shape[1]).
+        heads_per_row: Heads per sub-row within a layer's block.
     Return: {layer: (entropy: (h,), distance: (h,))} for every requested layer.
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
     results: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
 
-    fig, axes = plt.subplots(len(layers), heads_to_show, figsize=(4 * heads_to_show, 4 * len(layers)))
-    if len(layers) == 1:
+    attn_weights_by_layer = {}
+    for layer in layers:
+        attn_weights = extract_layer_attention(model, idx, layer)
+        attn_weights_by_layer[layer] = attn_weights
+        results[layer] = compute_attention_metrics(attn_weights)
+
+    n_heads = attn_weights_by_layer[layers[0]].shape[1]
+    heads_to_show = n_heads if heads_to_show is None else heads_to_show
+    rows_per_layer = -(-heads_to_show // heads_per_row)  # ceil division
+    n_rows = len(layers) * rows_per_layer
+
+    fig, axes = plt.subplots(n_rows, heads_per_row, figsize=(4 * heads_per_row, 4 * n_rows))
+    if n_rows == 1:
         axes = axes.reshape(1, -1)
 
-    for row, layer in enumerate(layers):
-        attn_weights = extract_layer_attention(model, idx, layer)
-        entropy, distance = compute_attention_metrics(attn_weights)
-        results[layer] = (entropy, distance)
-        for col in range(heads_to_show):
-            plot_head_heatmap(attn_weights, head=col, layer=layer, ax=axes[row, col])
+    for layer_idx, layer in enumerate(layers):
+        attn_weights = attn_weights_by_layer[layer]
+        for head in range(heads_to_show):
+            row = layer_idx * rows_per_layer + head // heads_per_row
+            col = head % heads_per_row
+            plot_head_heatmap(attn_weights, head=head, layer=layer, ax=axes[row, col])
+        for head in range(heads_to_show, rows_per_layer * heads_per_row):
+            row = layer_idx * rows_per_layer + head // heads_per_row
+            col = head % heads_per_row
+            axes[row, col].axis("off")
 
     fig.tight_layout()
     fig.savefig(out_path)
@@ -185,6 +230,8 @@ def plot_token_attention(
         )
         ax.set_xticklabels(ax.get_xticklabels(), fontproperties=font, rotation=90, fontsize=12)
         ax.set_yticklabels(ax.get_yticklabels(), fontproperties=font, rotation=0, fontsize=12)
+        ax.set_xlabel("key token")
+        ax.set_ylabel("query token")
         ax.set_title(f"layer {layer} (head-averaged)")
 
     fig.tight_layout()

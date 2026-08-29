@@ -56,7 +56,7 @@ def test_binarize_split_produces_expected_dtype_and_length(tmp_path: Path):
     """
     tokenizer_path = _train_tiny_tokenizer(tmp_path)
     sp = spm.SentencePieceProcessor(model_file=str(tokenizer_path))
-    expected_tokens = sum(len(sp.encode(doc, out_type=int)) for doc in FIXTURE_DOCS)
+    expected_tokens = sum(len(sp.encode(doc, out_type=int, add_eos=True)) for doc in FIXTURE_DOCS)
 
     jsonl_path = tmp_path / "split.jsonl"
     with open(jsonl_path, "w", encoding="utf-8") as f:

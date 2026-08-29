@@ -26,6 +26,8 @@ while not (_repo_root / "pyproject.toml").exists():
     _repo_root = _repo_root.parent
 sys.path.insert(0, str(_repo_root))
 
+import yaml
+
 from scripts.common.paths import get_repo_root
 from scripts.model.transformer import ModelConfig
 from scripts.train.pretrain import TrainConfig
@@ -33,24 +35,39 @@ from scripts.train.pretrain import TrainConfig
 LANG = "hindi"
 VOCAB_SIZE = 8192  # Phase 1's chosen |V| for both languages -- see report/phase1/figures/tables.md
 TOKENIZER_MODEL_NAME = f"{LANG}_bpe_{VOCAB_SIZE}.model"
+CONFIG_YAML_PATH = Path(__file__).resolve().parent / "config.yaml"
+
+
+def _load_yaml_config() -> dict:
+    """
+    Purpose: Read config.yaml -- the assignment's required per-language
+        "config file" recording every architecture/training hyperparameter
+        in one human-editable place, rather than only as Python dataclass
+        defaults.
+    Return: The parsed YAML, a dict with "model" and "train" keys.
+    """
+    with open(CONFIG_YAML_PATH, "r", encoding="utf-8") as f:
+        return yaml.safe_load(f)
 
 
 def get_model_config() -> ModelConfig:
     """
-    Purpose: Hindi's architecture config -- all fields but vocab_size use
-        ModelConfig's defaults (shared across both languages by design).
+    Purpose: Hindi's architecture config, loaded from config.yaml.
     """
-    return ModelConfig(vocab_size=VOCAB_SIZE)
+    return ModelConfig(**_load_yaml_config()["model"])
 
 
 def get_train_config(max_steps: int | None = None) -> TrainConfig:
     """
-    Purpose: Hindi's training-loop config. max_steps defaults to
-        TrainConfig's placeholder; pass the value computed by
-        scripts.train.pretrain.recommend_max_steps (from hindi's measured
-        binarized token count) to use the real, corpus-derived budget.
+    Purpose: Hindi's training-loop config, loaded from config.yaml.
+        max_steps isn't in the yaml (it's corpus-derived at runtime, see
+        scripts.train.pretrain.recommend_max_steps) -- pass the value
+        computed from hindi's measured binarized token count to use the
+        real, corpus-derived budget instead of TrainConfig's placeholder.
     """
-    config = TrainConfig()
+    train_yaml = dict(_load_yaml_config()["train"])
+    train_yaml["betas"] = tuple(train_yaml["betas"])
+    config = TrainConfig(**train_yaml)
     if max_steps is not None:
         config.max_steps = max_steps
     return config

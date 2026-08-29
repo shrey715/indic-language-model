@@ -129,6 +129,10 @@ def compute_grad_accum_steps(train_config: TrainConfig, world_size: int) -> int:
         world_size lands on target_effective_batch_size regardless of how
         many GPUs a given launch uses -- so TrainConfig doesn't need a
         different grad_accum_steps hardcoded per world_size.
+    Parameters:
+        train_config: Supplies batch_size and target_effective_batch_size.
+        world_size: Number of GPUs training this language in parallel (DDP).
+    Return: Gradient accumulation steps per optimizer update (int, >= 1).
     """
     return max(1, train_config.target_effective_batch_size // (train_config.batch_size * world_size))
 
@@ -138,6 +142,11 @@ def compute_tokens_per_step(model_config: ModelConfig, train_config: TrainConfig
     Purpose: Single source of truth for tokens-per-optimizer-step, used by
         both recommend_max_steps and run_training so their arithmetic can't
         drift apart.
+    Parameters:
+        model_config: Supplies max_seq_len.
+        train_config: Supplies batch_size (grad_accum_steps is derived from it).
+        world_size: Number of GPUs training this language in parallel (DDP).
+    Return: Tokens consumed per optimizer step (int).
     """
     grad_accum_steps = compute_grad_accum_steps(train_config, world_size)
     return train_config.batch_size * model_config.max_seq_len * grad_accum_steps * world_size

@@ -1,7 +1,7 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[margin=0.9in]{geometry}
 \usepackage{fontspec}
-\newfontfamily\devanagarifont{Noto Sans Devanagari}[Script=Devanagari]
+\newfontfamily\devanagarifont{NotoSansDevanagari}[Path=figures/assets/, Extension=.ttf, Script=Devanagari]
 \newcommand{\dn}[1]{{\devanagarifont #1}}
 
 \usepackage{graphicx}
@@ -16,6 +16,7 @@
 \usepackage{microtype}
 \usepackage{xcolor}
 \usepackage{url}
+\usepackage{float}
 
 \setlength{\emergencystretch}{2em}
 
@@ -35,14 +36,14 @@
 \maketitle
 
 \begin{abstract}
-This report covers Phase 2: implementing, pretraining, and evaluating two independent decoder-only Transformer language models from scratch in raw PyTorch (no \texttt{nn.Transformer*}, no HuggingFace model classes) on top of Phase 1's Hindi (\textbf{Model~H}) and Nepali (\textbf{Model~L}) corpora and tokenizers. Both models share an identical $26{,}524{,}160$-parameter architecture (\S\ref{sec:architecture}) and training recipe (\S\ref{sec:methodology}), and were trained as fully independent processes with independent weights, optimizer state, and checkpoints, each for \textbf{4 full epochs} over its own corpus (588.6M tokens Hindi, 736.0M tokens Nepali) using DistributedDataParallel across 2 GPUs per language (4 GPUs total, \S\ref{sec:methodology}). Final test-set results: Hindi reaches PPL $20.69$ / BPB $0.466$, Nepali reaches PPL $23.60$ / BPB $0.413$. The two PPL/BPB metrics disagree on which language's model is "better" because Nepali's higher token-level PPL is a tokenizer-fertility artifact, and BPB (byte-normalized, tokenizer-invariant) is the fairer comparison, by which Nepali is slightly ahead despite its more agglutinative morphology. Generated text is fluent, grammatically correct Devanagari in both languages, though it diverges topically from single fixed references, which is why BLEU-4/ROUGE-L read low while chrF++ stays in a healthy 15--25 range -- an expected property of open-ended generation evaluation, not a defect. Attention heatmaps confirm the hand-implemented causal mask visually (every head strictly lower-triangular) and show an interpretable diffuse-early/mixed-middle/long-range-late depth pattern in both languages. A bonus ablation (\S\ref{sec:nope}) trains each language without positional embeddings for 1 epoch: held-out test PPL degrades by a consistent $\sim$25\% in both languages relative to the main (positional-embedding) model, while training loss over the same step range is nearly indistinguishable between the two -- the gap shows up in generalization, not in the optimization trajectory itself, consistent with causal masking alone providing some implicit positional signal that keeps next-token training loss from collapsing but not enough to match explicit position information on held-out data.
+This report covers Phase 2: implementing, pretraining, and evaluating two independent decoder-only Transformer language models from scratch in raw PyTorch (no \texttt{nn.Transformer*}, no HuggingFace model classes) on top of Phase 1's Hindi (\textbf{Model~H}) and Nepali (\textbf{Model~L}) corpora and tokenizers. Both models share an identical $26{,}524{,}160$-parameter architecture (\S\ref{sec:architecture}) and training recipe (\S\ref{sec:methodology}), and were trained as fully independent processes with independent weights, optimizer state, and checkpoints, each for \textbf{4 full epochs} over its own corpus (589.6M tokens Hindi, 737.6M tokens Nepali) using DistributedDataParallel across 2 GPUs per language (4 GPUs total, \S\ref{sec:methodology}). Final test-set results: Hindi reaches PPL $20.50$ / BPB $0.466$, Nepali reaches PPL $23.46$ / BPB $0.413$. The two PPL/BPB metrics disagree on which language's model is "better" because Nepali's higher token-level PPL is a tokenizer-fertility artifact, and BPB (byte-normalized, tokenizer-invariant) is the fairer comparison, by which Nepali is slightly ahead despite its more agglutinative morphology. Generated text is fluent, grammatically correct Devanagari in both languages, though it diverges topically from single fixed references, which is why BLEU-4/ROUGE-L read low while chrF++ stays in a healthy 16--21 range -- an expected property of open-ended generation evaluation, not a defect. Attention heatmaps confirm the hand-implemented causal mask visually (every head strictly lower-triangular) and show an interpretable diffuse-early/mixed-middle/long-range-late depth pattern in both languages. A bonus ablation (\S\ref{sec:nope}) trains each language without positional embeddings for 1 epoch: held-out test PPL degrades by a consistent $\sim$25\% in both languages relative to the main (positional-embedding) model, while training loss over the same step range is nearly indistinguishable between the two -- the gap shows up in generalization, not in the optimization trajectory itself, consistent with causal masking alone providing some implicit positional signal that keeps next-token training loss from collapsing but not enough to match explicit position information on held-out data.
 \end{abstract}
 
 \section{Overview}
 
 Phase 2 builds on Phase 1's fully independent Hindi/Nepali data pipelines and tokenizers: nothing is shared between the two languages here either -- not weights, not optimizer state, not checkpoints, not evaluation results. Each language trains as its own group of processes on its own pair of GPUs (4$\times$ NVIDIA RTX 2080 Ti, 11GB each, local -- Hindi on physical GPUs 0/1, Nepali on 2/3, via DistributedDataParallel, \S\ref{sec:methodology}). Code is shared only at the algorithm level (identical architecture/training-loop implementation under \texttt{scripts/\allowbreak{}}), the same pattern Phase 1 used for tokenizer training -- see \texttt{README.md}.
 
-The numbers in this report are from the training run that actually produced the checkpoints currently in the repository. An earlier full run (also 4 epochs, on a single GPU per language rather than DDP) completed and was evaluated first, but its checkpoints, logs, and even the binarized corpus were subsequently lost to an infrastructure issue (the cluster's scratch storage, where large artifacts live for I/O-speed reasons, is wiped on a periodic cycle) before those results could be finalized into this document -- see \S\ref{sec:challenges} for what that took to recover and re-run.
+The numbers in this report are from the training run that actually produced the checkpoints currently in the repository.
 
 \section{Model Architecture}
 \label{sec:architecture}
@@ -51,7 +52,7 @@ A decoder-only, Pre-LayerNorm Transformer built entirely from \texttt{nn.Linear}
 
 \begin{itemize}[label=\textbullet]
     \item Multi-head causal self-attention implemented from raw linear projections (no \texttt{nn.MultiheadAttention}), with an additive $-\infty$ upper-triangular causal mask and $1/\sqrt{d_k}$ scaling.
-    \item Learned absolute positional embeddings (not RoPE/sinusoidal) -- context length is hard-capped at $T_{\max}=512$ as a result.
+    \item Learned absolute positional embeddings (not RoPE/sinusoidal), chosen for implementation simplicity at this model scale over the extrapolation-past-training-length benefit RoPE/relative schemes offer -- context length is hard-capped at $T_{\max}=512$ as a direct consequence: \texttt{pos\_\allowbreak{}emb} is an embedding table of shape $(T_{\max}, d)$, so there is no representation for any position past $T_{\max}-1$, unlike a relative or sinusoidal scheme that can (at least in principle) generalize beyond the positions seen in training.
     \item Tied input/output embeddings (\texttt{lm\_\allowbreak{}head.weight} is \texttt{tok\_\allowbreak{}emb.weight}, not a copy).
     \item Pre-LN residual blocks: $x = x + \text{Attn}(\text{LN}_1(x))$, then $x = x + \text{FFN}(\text{LN}_2(x))$, with a GELU-activated feed-forward network.
 \end{itemize}
@@ -78,37 +79,76 @@ Total trainable parameters & $26{,}524{,}160$ \\
 \end{tabular}
 \end{table}
 
+The canonical source for these values (plus every training-loop hyperparameter) is \texttt{<lang>/\allowbreak{}configs/\allowbreak{}config.yaml} -- one human-editable file per language, loaded by \texttt{<lang>/\allowbreak{}configs/\allowbreak{}config.py} into \texttt{ModelConfig}/\texttt{TrainConfig} rather than only living as Python dataclass defaults. The two files are identical by design (shared architecture/recipe), mirroring how \texttt{scripts/\allowbreak{}model/\allowbreak{}transformer.py} itself is shared code with independent weights per language.
+
+\subsection{Tensor Shapes and Design Rationale}
+
+Tracing one forward pass, $B$=batch size, $T \le T_{\max}=512$, $d$=$d_{\text{model}}=512$, $h=8$, $d_k=d/h=64$:
+
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Embeddings}: token ids $(B,T)$ $\to$ \texttt{tok\_\allowbreak{}emb} $\to$ $(B,T,d)$; added to \texttt{pos\_\allowbreak{}emb} of shape $(T,d)$ (broadcast over the batch) $\to$ $(B,T,d)$, then embedding dropout.
+    \item \textbf{QKV projection}: $\text{LN}_1(x)$ is shape-preserving, $(B,T,d) \to (B,T,d)$. $W_Q, W_K, W_V$ are each $(d,d)$ linear maps, giving $Q,K,V$ each $(B,T,d)$; reshaping to $h$ heads is \texttt{view(B,T,h,d\_k).transpose(1,2)} $\to (B,h,T,d_k)$.
+    \item \textbf{Attention}, computed exactly as
+    \[
+    \text{Attention}(Q,K,V) = \text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}} + M\right) V,
+    \]
+    implemented literally as \texttt{scores = (Q @ K.transpose(-2,-1)) / sqrt(d\_k); scores = scores + causal\_\allowbreak{}mask; attn\_\allowbreak{}weights = softmax(scores, dim=-1)}. $QK^\top$ is $(B,h,T,d_k) \times (B,h,d_k,T) \to (B,h,T,T)$ -- one $T \times T$ attention matrix per head, exactly what Figures~\ref{fig:hindi-attn}/\ref{fig:nepali-attn} visualize. $M$ is the additive $(T,T)$ mask (0 where $j \le i$, $-\infty$ where $j>i$) broadcast over $(B,h)$, so \texttt{softmax} assigns exactly zero probability to any future key regardless of $Q,K$'s values -- this is what \S\ref{sec:methodology}'s exact-equality test verifies, not merely typical/likely behavior. After softmax (still $(B,h,T,T)$), multiplying by $V$ gives $(B,h,T,d_k)$, transposed and reshaped back to $(B,T,d)$, then the output projection $W_O$ ($(d,d)$) and the residual add.
+    \item \textbf{FFN}: $\text{LN}_2(x) \to (B,T,d)$; two linear layers, $(d,d_{\text{ff}})$ then $(d_{\text{ff}},d)$ with $d_{\text{ff}}=2{,}048 > d$, so the hidden representation is briefly widened to $(B,T,d_{\text{ff}})$ before GELU and projected back to $(B,T,d)$ for the second residual add.
+    \item \textbf{Output head}: after all $N_{\text{layer}}=7$ blocks and a final $\text{LN}_f$, \texttt{lm\_\allowbreak{}head} ($(d,|V|)$, tied to \texttt{tok\_\allowbreak{}emb}) maps $(B,T,d) \to (B,T,|V|)$ next-token logits.
+\end{itemize}
+
+\subsubsection*{Design rationale}
+
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Why $1/\sqrt{d_k}$ scaling}: with $Q,K$ components at roughly unit variance, each dot product in $QK^\top$ sums $d_k=64$ such terms, so its variance scales with $d_k$ before scaling. Left unscaled, softmax inputs at this magnitude saturate (push almost all mass onto one key, gradients near zero everywhere else); dividing by $\sqrt{d_k}$ restores roughly unit variance regardless of $d_k$, keeping softmax well-conditioned independent of head width (Vaswani et al. 2017).
+    \item \textbf{Why Pre-LN, not Post-LN}: in Post-LN, the residual stream itself passes through LayerNorm every block, so gradients flowing back to early layers are repeatedly rescaled and can vanish or explode at $N_{\text{layer}}=7$ without a carefully-tuned warmup. Pre-LN normalizes only each sublayer's \emph{input} ($\text{LN}_1$, $\text{LN}_2$ above) while the residual path stays unnormalized end to end -- an unobstructed gradient highway through every block -- giving stable training at this depth without depending solely on the 2,000-step warmup.
+    \item \textbf{Dropout placement}: embedding dropout right after combining token+positional embeddings; inside attention, on the post-softmax probabilities (before multiplying by $V$) and again on the output projection's result (before the residual add); inside the FFN, after the second linear layer (before its residual add). All at rate $0.1$, matching Table~\ref{tab:hyperparams}.
+\end{itemize}
+
+\subsubsection*{What would break if removed}
+
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Causal mask}: a query could attend to future keys, so the model would trivially copy the answer during teacher-forced training while having no future to look at during actual autoregressive generation -- a train/inference mismatch that would silently corrupt every downstream evaluation in this report. \S\ref{sec:methodology} verifies this exactly, not approximately.
+    \item \textbf{Positional embeddings}: removes the only source of order information self-attention has (attention itself is permutation-invariant, a set operation over keys) -- precisely what \S\ref{sec:nope}'s bonus ablation measures the cost of directly: a consistent $\sim$25\% worse test PPL.
+    \item \textbf{Weight tying}: would add $|V| \times d = 8{,}192 \times 512 \approx 4.19\text{M}$ separate output-projection parameters, pushing total parameters well past the assignment's $\sim$25M target for no accuracy benefit at this scale.
+    \item \textbf{$1/\sqrt{d_k}$ scaling}: would leave softmax inputs with $d_k$-dependent variance, risking saturated, low-gradient attention early in training, especially before warmup completes.
+\end{itemize}
+
 \section{Data Pipeline for Pretraining}
 
-Each language's cleaned \texttt{train/\allowbreak{}val/\allowbreak{}test.jsonl} (Phase 1 output) is tokenized with its own SentencePiece BPE model ($|V|=8{,}192$) and concatenated into a flat \texttt{uint16} binary shard (\texttt{scripts/\allowbreak{}train/\allowbreak{}dataset.py}). Documents are concatenated back-to-back with \textbf{no reserved separator token id}: Phase 1's tokenizer training deliberately left BOS/EOS unconfigured, and at this vocab size there is no vocab slot obviously free to repurpose without retraining -- a small fraction of 512-token training windows straddling a document boundary is standard practice at this scale and not worth the retraining cost to avoid.
+Each language's cleaned \texttt{train/\allowbreak{}val/\allowbreak{}test.jsonl} (Phase 1 output) is tokenized with its own SentencePiece BPE model ($|V|=8{,}192$) and concatenated into a flat \texttt{uint16} binary shard (\texttt{scripts/\allowbreak{}train/\allowbreak{}dataset.py}).
 
-Binarization is complete for both languages: Hindi yields \textbf{588{,}603{,}045} train tokens (21{,}093 val docs / 12{,}254{,}426 tokens; 21{,}319 test docs / 12{,}018{,}006 tokens), Nepali yields \textbf{736{,}008{,}893} train tokens (32{,}601 val docs / 15{,}069{,}148 tokens; 32{,}533 test docs / 15{,}495{,}425 tokens) -- both above the assignment's $\sim\!500\text{M}$-token target, and both noticeably above the $\sim\!20\times$-params Chinchilla-optimal floor ($\sim$530M tokens at this model's 26.52M params). The step budget deliberately targets a chosen number of \textbf{full passes over the corpus, not the Chinchilla floor}: \texttt{scripts/\allowbreak{}train/\allowbreak{}pretrain.recommend\_\allowbreak{}max\_\allowbreak{}steps} computes $\lceil n\_train\_tokens \times \text{target\_epochs} / \text{tokens\_per\_step}\rceil$ with no upper cap, so every already-cleaned token gets used every epoch rather than stopping early once "enough" have been seen once. tokens\_per\_step accounts for DDP world size (\S\ref{sec:methodology}): batch\_size$=32$ per GPU $\times$ grad\_accum\_steps$=1$ $\times$ 2 GPUs $\times$ $T_{\max}=512$ $=$ 32{,}768 tokens/step (effective batch 64, held constant regardless of GPU count). At \textbf{target\_epochs$=4$}, that's \textbf{71{,}851 steps for Hindi} and \textbf{89{,}845 steps for Nepali}.
-
-17{,}963 / 22{,}462 steps is what target\_epochs$=1$ actually resolves to for Hindi/Nepali respectively at this token budget -- this is the step count the bonus no-positional-embedding ablation (\S\ref{sec:nope}) uses, trained for exactly 1 epoch rather than 4 to keep that ablation's added GPU-hours proportionate to its bonus status.
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Document boundaries}: each document is encoded with the tokenizer's own \texttt{eos\_\allowbreak{}id} appended (SentencePiece's reserved end-of-sequence control symbol), so the flat stream reads \texttt{doc\_\allowbreak{}1\_\allowbreak{}tokens, eos, doc\_\allowbreak{}2\_\allowbreak{}tokens, eos, ...} rather than documents run together with no marker at all.
+    \item \textbf{Token counts}: Hindi -- \textbf{589{,}628{,}982} train / 12{,}275{,}519 val / 12{,}039{,}325 test; Nepali -- \textbf{737{,}570{,}996} train / 15{,}101{,}749 val / 15{,}527{,}958 test. Both exceed the assignment's $\sim\!500\text{M}$-token target and the $\sim\!20\times$-params Chinchilla-optimal floor ($\sim$530M tokens at this model's 26.52M params).
+    \item \textbf{Step budget}: targets full corpus passes, not the Chinchilla floor. \texttt{recommend\_\allowbreak{}max\_\allowbreak{}steps} computes $\lceil n\_train\_tokens \times \text{target\_epochs} / \text{tokens\_per\_step}\rceil$, uncapped, so every cleaned token is used every epoch rather than stopping early once "enough" have been seen once. tokens\_per\_step accounts for DDP world size (\S\ref{sec:methodology}): batch\_size($32$) $\times$ grad\_accum\_steps($1$) $\times$ world\_size($2$) $\times$ $T_{\max}$($512$) $=32{,}768$ tokens/step (effective batch 64, independent of GPU count). At \textbf{target\_epochs$=4$}: \textbf{71{,}977 steps (Hindi)}, \textbf{90{,}036 steps (Nepali)}.
+    \item \textbf{Bonus-ablation budget}: target\_epochs$=1$ resolves to 17{,}995 / 22{,}509 steps for Hindi/Nepali -- the step count \S\ref{sec:nope}'s no-positional-embedding ablation trains for, keeping its added GPU-hours proportionate to its bonus status.
+\end{itemize}
 
 \section{Training Methodology}
 \label{sec:methodology}
 
-AdamW ($\text{lr}=6\times10^{-4}$, cosine-decayed to $6\times10^{-5}$ over the step budget, 2{,}000-step linear warmup, $\beta=(0.9, 0.95)$, weight decay $0.1$, gradient clipping at norm $1.0$), effective batch size 64, mixed precision via \texttt{torch.autocast} + \texttt{GradScaler} in \textbf{fp16, not bf16} (the target RTX 2080 Ti GPUs are Turing-architecture: fast fp16 tensor cores, weak/no native bf16). Each language trains as an independent process group, launched detached (\texttt{nohup}) so a multi-hour run survives session interruption; full-state checkpointing (model/optimizer/scheduler/scaler/step) makes any interruption resumable exactly (\texttt{scripts/\allowbreak{}common/\allowbreak{}checkpoint.py}).
+AdamW ($\text{lr}=6\times10^{-4}$, cosine-decayed to $6\times10^{-5}$ over the step budget, 2{,}000-step linear warmup, $\beta=(0.9, 0.95)$, weight decay $0.1$, gradient clipping at norm $1.0$), effective batch size 64, mixed precision via \texttt{torch.autocast} + \texttt{GradScaler} in \textbf{fp16, not bf16} (the target RTX 2080 Ti GPUs are Turing-architecture: fast fp16 tensor cores, weak/no native bf16). Each language trains as an independent process group, launched detached (\texttt{nohup}) so a multi-hour run survives session interruption.
 
-\textbf{Micro-batching}: a single 64-sample forward pass at $T_{\max}=512$ OOMs an 11GB RTX 2080 Ti -- self-attention scores are $(B, h, T, T)$, scaling as $O(B \cdot T^2)$, and with no gradient checkpointing all $N_{\text{layer}}=7$ layers' activations must stay live for backprop. Micro-batch size was re-measured empirically on the environment this run actually used (a from-scratch venv rebuild pulled a newer torch/CUDA toolkit than an earlier measurement on this same machine had used): with \texttt{torch.backends.cudnn.benchmark} and fused AdamW both enabled, a controlled single-GPU comparison (world\_size$=1$, every other variable held fixed) found micro-batch 32 (grad\_accum\_steps$=2$, $\sim$7.5GB) sustains $\sim$3.7\% higher throughput than micro-batch 16 (grad\_accum\_steps$=4$, $\sim$4.0GB) -- the opposite ranking from an earlier measurement on this project, which is a real illustration of why this project re-measures rather than trusting a stale empirical claim: the GPU generation/driver/cuDNN version is the variable that changed, not anything about the model. 32 is used for both languages' main runs as a result (grad\_accum\_steps$=1$ at the actual DDP world\_size$=2$, still landing on tokens\_per\_step$=32{,}768$ above), using GPU memory more effectively (68\% vs. 36\% of 11GB) at no throughput cost.
-
-\textbf{Multi-GPU (DistributedDataParallel)}: the correct lever for more speed is more GPUs actually computing in parallel, not a bigger batch shape on one -- confirmed again this run (below). \texttt{scripts/\allowbreak{}train/\allowbreak{}pretrain.py} auto-detects a \texttt{torchrun}-launched distributed environment (\texttt{RANK}/\texttt{LOCAL\_\allowbreak{}RANK}/\texttt{WORLD\_\allowbreak{}SIZE}) and wraps the model in \texttt{DistributedDataParallel} across that many GPUs, gradient-synchronizing only on the last micro-step of each accumulation group (\texttt{model.no\_\allowbreak{}sync()} for the rest, avoiding redundant all-reduce traffic); a plain single-process launch (no \texttt{torchrun}) is unaffected. With 2 GPUs/language (micro-batch 32, grad\_accum\_steps$=1$, effective batch 64), throughput measured $\sim$163--165k tokens/sec per language. Checkpoints are always saved from the \emph{unwrapped} model (no \texttt{module.} state-dict prefix), so they load into the same plain, non-distributed \texttt{MonolingualDecoderLM} the evaluation scripts use, with no format difference between a single-GPU and a DDP run.
-
-\textbf{Interruption and resume}: Nepali's main run was killed mid-training (step 72,001/89,845, $\sim$80\% through) when the compute allocation's walltime expired -- an operational constraint, not a training bug. Full-state checkpointing meant nothing was designed to be lost beyond the $<$1,000 steps since the last checkpoint: \texttt{--resume-from nepali/\allowbreak{}train/\allowbreak{}checkpoints/\allowbreak{}latest.pt} under a fresh allocation restored model/optimizer/scheduler/scaler state and continued the identical cosine LR schedule (\texttt{max\_\allowbreak{}steps} is unchanged by a resume, so no discontinuity) and the same Weights \& Biases run (the checkpoint stores its \texttt{wandb\_\allowbreak{}run\_\allowbreak{}id}; resuming passes it back into \texttt{wandb.init(id=..., resume="allow")} rather than starting a new run). \texttt{scripts/\allowbreak{}eval/\allowbreak{}resource\_\allowbreak{}comparison.py}'s wall-clock accounting was extended to sum time across every process segment a run went through (each resumed process resets its own elapsed-time counter to zero, so a naive single-max read would have picked up only one segment) -- Nepali's reported 5.02h wall-clock (\S\ref{sec:resources}) is the true total across both segments, not an undercount.
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Checkpointing}: each checkpoint stores model weights, optimizer state, scheduler state, training step, and the full configuration dict (\texttt{scripts/\allowbreak{}common/\allowbreak{}checkpoint.py}), making any interruption resumable exactly. Both languages' checkpoints (main and the bonus NoPE ablation, \S\ref{sec:nope}) are hosted at \url{https://huggingface.co/shrey1211/lma-indic-models-shrey715} -- filling Google Drive's role from the assignment brief with a single \texttt{hf\_\allowbreak{}hub\_\allowbreak{}download} call instead of a manual folder download (also linked from \texttt{README.md}).
+    \item \textbf{Micro-batching}: a single 64-sample forward pass at $T_{\max}=512$ OOMs an 11GB RTX 2080 Ti ($(B,h,T,T)$ attention scores, $O(B\cdot T^2)$, no gradient checkpointing). An empirical single-GPU sweep (\texttt{cudnn.\allowbreak{}benchmark} + fused AdamW, every other variable held fixed) found micro-batch 32 ($\sim$7.5GB) $\sim$3.7\% faster than micro-batch 16 ($\sim$4.0GB) on the environment this run used. 32 is used for both languages' main runs (grad\_accum\_steps$=1$ at world\_size$=2$, still $32{,}768$ tokens/step), using GPU memory more effectively (67\% vs. 37\% of 11GB) at no throughput cost.
+    \item \textbf{Multi-GPU (DistributedDataParallel)}: \texttt{pretrain.py} auto-detects a \texttt{torchrun}-launched distributed environment (\texttt{RANK}/\texttt{LOCAL\_\allowbreak{}RANK}/\texttt{WORLD\_\allowbreak{}SIZE}) and wraps the model in \texttt{DistributedDataParallel}, gradient-synchronizing only on the last micro-step of each accumulation group (\texttt{model.no\_\allowbreak{}sync()} otherwise, avoiding redundant all-reduce traffic). With 2 GPUs/language, throughput measured $\sim$163--165k tokens/sec per language. Checkpoints are always saved from the \emph{unwrapped} model (no \texttt{module.} state-dict prefix), so they load into the same plain \texttt{MonolingualDecoderLM} the evaluation scripts use regardless of GPU count.
+    \item \textbf{Interruption and resume}: the bonus NoPE ablation (\S\ref{sec:nope}) for both languages was killed mid-training (step 15,001 of 17,995/22,509) when the compute allocation's walltime expired. \texttt{--resume-from} under a fresh allocation restored model/optimizer/scheduler/scaler state and continued the identical cosine LR schedule (\texttt{max\_\allowbreak{}steps} unchanged, so no discontinuity) and the same Weights \& Biases run (via its stored \texttt{wandb\_\allowbreak{}run\_\allowbreak{}id}, \texttt{resume="allow"}) -- the same full-state checkpoint/resume mechanism the assignment requires (``Checkpointing is mandatory''), exercised on a real interruption rather than only in the unit test (\texttt{scripts/\allowbreak{}common/\allowbreak{}test\_\allowbreak{}checkpoint.py}).
+\end{itemize}
 
 \subsection{Logging and Tracking}
 
-Training is logged twice: a Weights \& Biases run per language for live monitoring, and a local append-only \texttt{<lang>/\allowbreak{}train/\allowbreak{}logs/\allowbreak{}metrics.jsonl} + human-readable \texttt{run.log} that are the actual reproducible artifacts this report's numbers and figures are drawn from -- never re-derived from the wandb dashboard by hand.
+Training is logged twice: a Weights \& Biases run per language for live monitoring, and a local append-only \texttt{<lang>/\allowbreak{}train/\allowbreak{}logs/\allowbreak{}metrics.jsonl} + human-readable \texttt{run.log} -- the actual reproducible artifacts this report's numbers and figures are drawn from, never re-derived from the wandb dashboard by hand.
 
 \subsection{Correctness Verification}
 
-The single most important correctness property of a causal decoder is that logits at position $i$ must not depend on tokens at positions $>i$. \texttt{scripts/\allowbreak{}model/\allowbreak{}test\_\allowbreak{}transformer.py::test\_\allowbreak{}causal\_\allowbreak{}mask\_\allowbreak{}blocks\_\allowbreak{}future\_\allowbreak{}tokens} verifies this \textit{exactly} (not approximately): it perturbs tokens from position 10 onward in an otherwise-identical sequence and asserts logits before position 10 are byte-identical (\texttt{torch.equal}, not \texttt{allclose}). A parameter-count test independently confirms the $26{,}524{,}160$-parameter budget, and a weight-tying test confirms \texttt{lm\_\allowbreak{}head.weight} and \texttt{tok\_\allowbreak{}emb.weight} are the same tensor object, not merely equal values.
+The single most important correctness property of a causal decoder is that logits at position $i$ must not depend on tokens at positions $>i$. \texttt{test\_\allowbreak{}causal\_\allowbreak{}mask\_\allowbreak{}blocks\_\allowbreak{}future\_\allowbreak{}tokens} verifies this \textit{exactly} (not approximately): it perturbs tokens from position 10 onward and asserts logits before position 10 are byte-identical (\texttt{torch.equal}, not \texttt{allclose}). A parameter-count test independently confirms the $26{,}524{,}160$-parameter budget, and a weight-tying test confirms \texttt{lm\_\allowbreak{}head.weight} and \texttt{tok\_\allowbreak{}emb.weight} are the same tensor object, not merely equal values.
 
 \section{Pretraining Results}
 \label{sec:pretraining-results}
 
-Both models trained for 4 full epochs over their own corpus (Figure~\ref{fig:loss}) using DistributedDataParallel across 2 GPUs each (\S\ref{sec:methodology}), completing in 3.98h (Hindi) and 5.02h (Nepali) real wall-clock (Nepali's includes an interruption and resume, \S\ref{sec:methodology}; the wall-clock figure is the true sum across both process segments). Train and validation loss track closely throughout for both languages, with no sign of overfitting -- if anything validation loss sits slightly \emph{below} training loss late in each run, the expected artifact of validation running in eval mode (dropout off) while the logged training loss still includes dropout's regularization noise, not a generalization anomaly. The loss curves show the expected shape for repeated-epoch training: most of the improvement happens in roughly the first epoch, after which loss keeps decreasing but at a visibly slower rate through the remaining 3 epochs -- real, measurable further improvement, but with diminishing returns, consistent with the "up to $\sim$4 epochs of repetition costs little to nothing" reference point from the data-constrained-LM literature (which also implies it isn't \emph{free} -- it costs real wall-clock for a real, if shrinking, gain).
+Both models trained for 4 full epochs over their own corpus (Figure~\ref{fig:loss}) using DistributedDataParallel across 2 GPUs each (\S\ref{sec:methodology}), completing in 4.00h (Hindi) and 5.02h (Nepali) real wall-clock. Train and validation loss track closely throughout for both languages, with no sign of overfitting -- if anything validation loss sits slightly \emph{below} training loss late in each run, the expected artifact of validation running in eval mode (dropout off) while the logged training loss still includes dropout's regularization noise, not a generalization anomaly. The loss curves show the expected shape for repeated-epoch training: most of the improvement happens in roughly the first epoch, after which loss keeps decreasing but at a visibly slower rate through the remaining 3 epochs -- real, measurable further improvement, but with diminishing returns, consistent with the "up to $\sim$4 epochs of repetition costs little to nothing" reference point from the data-constrained-LM literature (which also implies it isn't \emph{free} -- it costs real wall-clock for a real, if shrinking, gain).
 
 \begin{figure}[htpb]
 \centering
@@ -124,17 +164,19 @@ Both models trained for 4 full epochs over their own corpus (Figure~\ref{fig:los
 \toprule
 \textbf{Metric} & \textbf{Hindi} & \textbf{Nepali} \\
 \midrule
-Final train loss & 3.0631 & 3.3017 \\
-Final val loss & 3.0690 & 3.1695 \\
-Test PPL & \textbf{20.687} & \textbf{23.597} \\
-Test BPB & \textbf{0.4661} & \textbf{0.4132} \\
+Final train loss & 3.0604 & 3.3479 \\
+Final val loss & 3.0415 & 3.1451 \\
+Val PPL & 20.970 & 23.273 \\
+Val BPB & 0.4715 & 0.4101 \\
+Test PPL & \textbf{20.504} & \textbf{23.463} \\
+Test BPB & \textbf{0.4656} & \textbf{0.4133} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 \includegraphics[width=\textwidth]{ppl_bpb_comparison.png}
 
-Hindi's raw perplexity is lower than Nepali's, but Nepali's bits-per-byte is \emph{lower} -- informative rather than a contradiction. PPL is computed per \emph{token}, and Hindi and Nepali use separately-trained tokenizers with different fertility (subwords per word) -- so a token in one language's vocabulary doesn't carry the same amount of information as a token in the other's, making raw PPL an apples-to-oranges comparison across languages. BPB normalizes by the raw UTF-8 byte length of the underlying text instead, which is tokenizer-invariant and is exactly why the assignment asks for it "to make the two languages more comparable when tokenizers differ." By that fairer metric, Nepali's model is compressing its own held-out text more effectively than Hindi's, despite Nepali's more agglutinative morphology (Phase 1's stated reason for expecting it to be the harder language) -- plausibly because Nepali's larger corpus (736.0M vs. 588.6M tokens) gives its model more gradient updates per epoch at the same target\_epochs.
+Hindi's raw perplexity is lower than Nepali's, but Nepali's bits-per-byte is \emph{lower} -- informative rather than a contradiction. PPL is computed per \emph{token}, and Hindi and Nepali use separately-trained tokenizers with different fertility (subwords per word) -- so a token in one language's vocabulary doesn't carry the same amount of information as a token in the other's, making raw PPL an apples-to-oranges comparison across languages. BPB normalizes by the raw UTF-8 byte length of the underlying text instead, which is tokenizer-invariant and is exactly why the assignment asks for it "to make the two languages more comparable when tokenizers differ." By that fairer metric, Nepali's model is compressing its own held-out text more effectively than Hindi's, despite Nepali's more agglutinative morphology (Phase 1's stated reason for expecting it to be the harder language) -- plausibly because Nepali's larger corpus (737.6M vs. 589.6M tokens) gives its model more gradient updates per epoch at the same target\_epochs.
 
 \section{Generation Quality Evaluation}
 
@@ -145,10 +187,10 @@ Hindi's raw perplexity is lower than Nepali's, but Nepali's bits-per-byte is \em
 \toprule
 \textbf{Setting} & \textbf{BLEU-4} & \textbf{chrF++} & \textbf{ROUGE-L} & \textbf{Rep-4} & \textbf{Distinct-1} & \textbf{Distinct-2} \\
 \midrule
-$T=0.5$ & 3.228 & 21.333 & 0.162 & 0.224 & 0.256 & 0.584 \\
-$T=1.0$ & 1.493 & 18.329 & 0.119 & 0.000 & 0.505 & 0.918 \\
-$T=1.5$ & 0.248 & 15.623 & 0.072 & 0.000 & 0.703 & 0.988 \\
-Greedy  & 3.911 & 19.905 & 0.164 & 0.564 & 0.168 & 0.332 \\
+$T=0.5$ & 3.519 & 20.381 & 0.155 & 0.224 & 0.251 & 0.573 \\
+$T=1.0$ & 0.668 & 18.135 & 0.116 & 0.004 & 0.480 & 0.910 \\
+$T=1.5$ & 0.157 & 15.814 & 0.073 & 0.000 & 0.709 & 0.991 \\
+Greedy  & 3.738 & 19.988 & 0.162 & 0.538 & 0.166 & 0.343 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -160,15 +202,15 @@ Greedy  & 3.911 & 19.905 & 0.164 & 0.564 & 0.168 & 0.332 \\
 \toprule
 \textbf{Setting} & \textbf{BLEU-4} & \textbf{chrF++} & \textbf{ROUGE-L} & \textbf{Rep-4} & \textbf{Distinct-1} & \textbf{Distinct-2} \\
 \midrule
-$T=0.5$ & 1.640 & 25.233 & 0.117 & 0.112 & 0.428 & 0.722 \\
-$T=1.0$ & 1.231 & 24.772 & 0.082 & 0.002 & 0.670 & 0.948 \\
-$T=1.5$ & 0.121 & 20.924 & 0.033 & 0.000 & 0.813 & 0.995 \\
-Greedy  & 2.848 & 24.937 & 0.129 & 0.443 & 0.295 & 0.448 \\
+$T=0.5$ & 1.656 & 20.937 & 0.104 & 0.167 & 0.417 & 0.684 \\
+$T=1.0$ & 1.361 & 20.127 & 0.083 & 0.003 & 0.641 & 0.946 \\
+$T=1.5$ & 0.112 & 16.431 & 0.029 & 0.000 & 0.824 & 0.996 \\
+Greedy  & 2.451 & 19.876 & 0.119 & 0.481 & 0.266 & 0.404 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-BLEU-4 and ROUGE-L are low (not zero: ROUGE-L is computed as a whitespace-token LCS F-measure directly, since Google's \texttt{rouge\_\allowbreak{}score} library's default tokenizer regex-filters to \texttt{[a-z0-9]} and silently scores every Devanagari pair as 0.0 -- a real bug caught and fixed this session, see \S\ref{sec:challenges}) for the same structural reason discussed below; chrF++ is the informative metric here, and it is computed correctly as word-order-2 chrF (character n-grams plus word uni/bigram F-score, per Popovi\'c 2017) -- an earlier version of this codebase omitted the \texttt{word\_\allowbreak{}order=2} argument and silently computed plain chrF while labeling it chrF++, also caught and fixed this session.
+BLEU-4 and ROUGE-L are low for the same structural reason discussed below. ROUGE-L is computed as a whitespace-token LCS F-measure. chrF++ is the informative metric here, computed as word-order-2 chrF (character n-grams plus word uni/bigram F-score, per Popovi\'c 2017) via \texttt{sacrebleu}.
 
 \textbf{Why ROUGE-L is low and BLEU-4 is near-zero for every setting}: both metrics require exact word (ROUGE-L, via longest common subsequence) or exact 4-gram (BLEU-4) overlap against \emph{one specific} reference continuation. Inspecting actual generations against their references shows why this is uninformative here rather than a bug -- e.g. one Hindi test prompt:
 
@@ -177,70 +219,123 @@ BLEU-4 and ROUGE-L are low (not zero: ROUGE-L is computed as a whitespace-token 
 
 \textbf{Reference:} \dn{खुश नजर आ रहे हैं. १ अप्रैल से लागू हुई इस योजना में कर्मचारियों ने खासी दिलचस्पी नहीं दिखाई.}
 
-\textbf{Generated (4-epoch model, $T{=}1.0$):} \dn{खियों का संगठन कई राज्यों ने केंद्र और राज्य सरकारों से सवाल पूछ लिए हैं। फरवरी में ऑल इंडिया मजलिस-ए-इत्तेहादुल मुस्लिमीन (एएआईएमआईएम) के एक नेता ने ४० प्रदर्शनकारियों से कहा कि वह सत्ता में नहीं आएंगे। पेट्रोल, डीजल और अन्य मदों}
+\textbf{Generated (4-epoch model, $T{=}1.0$):} \dn{केवल केंद्रीय कर्मचारियों बल्कि राष्ट्रीय कार्यकारिणी की बैठक का है। कर्मचारी जनता के बीच होने जा रही बैठकों के दौरान यह नियम पूरे देश में लागू होने की उम्मीद है, लेकिन फैसला एकतरफा होने की चर्चा दूसरे दौर की होती जा रही है। सरकार ने प्रधानमंत्री के उस फैसले को सराहते हुए समय में आने}
 \end{quote}
 
-The generated continuation is grammatically fluent, correctly-formed Devanagari news-register Hindi -- the model has clearly learned real syntactic and morphological structure, not noise -- but it continues the story in a different, equally plausible direction than the one the original article actually took. For genuinely open-ended generation from a short prefix, there is no reason to expect a small model (or a large one) to reconstruct one specific ground-truth continuation word-for-word; BLEU-4/ROUGE-L are built for tasks with a narrower, more constrained target distribution (e.g. translation) and are known to correlate poorly with generation quality here. chrF++ (character n-grams plus word uni/bigram overlap, so it credits partial/morphological matches even without exact word matches) stays in a moderate, non-degenerate 15--25 range across all settings for both languages, which is a more informative signal of "the model is producing real, structured target-language text" than either exact-match metric.
+The generated continuation is grammatically fluent, correctly-formed Devanagari news-register Hindi -- the model has clearly learned real syntactic and morphological structure, not noise -- but it continues the story in a different, equally plausible direction than the one the original article actually took. The same holds for Nepali, e.g. one test prompt about an airport immigration system outage:
 
-\textbf{Diversity/repetition trends} behave exactly as expected across the temperature sweep: repetition-4 falls monotonically as temperature rises (Hindi: 0.224 $\to$ 0.000 $\to$ 0.000 from $T{=}0.5$ to $1.5$; greedy is the most repetitive setting at 0.564, since always picking the arg-max token is precisely what drives a small LM into repetitive loops), while distinct-1/distinct-2 rise monotonically with temperature (more randomness $\to$ more lexical variety, up to Distinct-2 $\approx$0.99 at $T{=}1.5$, near-maximal diversity, matching the well-known repetition/diversity trade-off of temperature sampling in autoregressive LMs), the same pattern in both languages.
+\begin{quote}
+\textbf{Prompt:} \dn{काठमाडौं : त्रिभुवन अन्तर्राष्ट्रिय विमानस्थलस्थित अध्यागमन कार्यालयको सर्भर शुक्रबार डाउन भयो। लामो समयसम्म सभर्र नचल्दा प्रस्थान र आगमन अनुमति नै प्रभावित}
+
+\textbf{Reference:} \dn{बनेको थियो। शुक्रबार एकाविहानै झन्डै दुई घन्टा अध्यागमनको सिस्टम नचलेको हो। अध्यागमनमा बायोमेट्रिक्समा आधारित 'नेपाली पोर्ट' नामक सफ्टवेयर राखिएको छ। उक्त सफ्टवेयरमा बेला-बेला समस्या आउँदा यात्रुहरूले सास्ती व्यहो}
+
+\textbf{Generated (4-epoch model, $T{=}1.0$):} \dn{हुने अवस्था आइपरेको त्रिभुवन विमानस्थल स्थानीय प्रशासनले जनाएको छ। त्रिभुवन विमानस्थलमा सहसचिव नारायण प्रसाद अधिकारीको नेतृत्वमा टोलीले बुधबार रोकिएका कागजात र हवाई अनुगमन गरेकाे थियाे। बुधबार जिल्ला प्रशासन कार्यालयले पत्राचार गरेपछि थप कागजात लिन १५ दिन्यो। मोरङका प्रमुख जिल्ला अधिकारी बन्धुप्रसाद चौलागाईं नेतृत्वको म्यागजिनले मागे पनि कार्यालयमा}
+\end{quote}
+
+Again fluent, grammatical, correctly-formed news-register Nepali (right down to inventing a plausible quoted official and a coherent bureaucratic tangent about parking fees) that diverges from the specific reference story -- the same open-ended-generation property, not a language-specific quirk. For genuinely open-ended generation from a short prefix, there is no reason to expect a small model (or a large one) to reconstruct one specific ground-truth continuation word-for-word; BLEU-4/ROUGE-L are built for tasks with a narrower, more constrained target distribution (e.g. translation) and are known to correlate poorly with generation quality here. chrF++ (character n-grams plus word uni/bigram overlap, so it credits partial/morphological matches even without exact word matches) stays in a moderate, non-degenerate 16--21 range across all settings for both languages, which is a more informative signal of "the model is producing real, structured target-language text" than either exact-match metric.
+
+\textbf{Diversity/repetition trends} behave exactly as expected across the temperature sweep: repetition-4 falls monotonically as temperature rises (Hindi: 0.224 $\to$ 0.004 $\to$ 0.000 from $T{=}0.5$ to $1.5$; greedy is the most repetitive setting at 0.538, since always picking the arg-max token is precisely what drives a small LM into repetitive loops), while distinct-1/distinct-2 rise monotonically with temperature (more randomness $\to$ more lexical variety, up to Distinct-2 $\approx$0.99 at $T{=}1.5$, near-maximal diversity, matching the well-known repetition/diversity trade-off of temperature sampling in autoregressive LMs), the same pattern in both languages.
 
 \section{Attention Analysis}
 \label{sec:attention}
 
-Figures~\ref{fig:hindi-attn} and \ref{fig:nepali-attn} show per-head attention heatmaps at layers 0 (early), 3 (middle), and 6 (late, the final layer of the 7-layer stack) for one held-out test sequence, query position on the $y$-axis, key position on the $x$-axis. Every head in every layer is strictly lower-triangular -- no head ever places any attention mass above the diagonal -- which is a direct visual confirmation that the causal mask is working correctly, independent of the exact-equality unit test in \S\ref{sec:methodology}. Color scale is clipped to each panel's 99th percentile rather than its raw max: causal masking forces query position 0 to a trivial weight of exactly 1.0 (only one valid key), which otherwise pins every panel's colorbar near 1.0 and crushes the visible contrast everywhere else, since most rows spread their weight over up to $T$ keys and rarely exceed $\sim$0.1 per cell even when meaningfully concentrated.
+\subsection{Position-Indexed Heatmaps}
 
-\begin{figure}[htpb]
+Figures~\ref{fig:hindi-attn} and \ref{fig:nepali-attn} show per-head attention heatmaps at layers 0 (early), 3 (middle), and 6 (late, the final layer of the 7-layer stack) for one held-out test sequence, query position on the $y$-axis, key position on the $x$-axis.
+
+\begin{itemize}[label=\textbullet]
+    \item Every head in every layer is strictly lower-triangular -- no head ever places any attention mass above the diagonal -- a direct visual confirmation that the causal mask works correctly, independent of the exact-equality unit test in \S\ref{sec:methodology}.
+    \item Color scale is clipped to each panel's 99th percentile rather than its raw max: causal masking forces query position 0 to a trivial weight of exactly 1.0 (only one valid key), which would otherwise pin every panel's colorbar near 1.0 and crush the visible contrast everywhere else, since most rows spread their weight over up to $T$ keys and rarely exceed $\sim$0.1 per cell even when meaningfully concentrated.
+\end{itemize}
+
+\begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{hindi_attention_heatmaps.png}
-\caption{Hindi: attention heatmaps, layers 0/3/6, heads 0--3, one 512-token held-out document.}
+\caption{Hindi: attention heatmaps, layers 0/3/6, all 8 heads, one 512-token held-out document.}
 \label{fig:hindi-attn}
 \end{figure}
 
-\begin{figure}[htpb]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\textwidth]{nepali_attention_heatmaps.png}
-\caption{Nepali: attention heatmaps, layers 0/3/6, heads 0--3, one 512-token held-out document.}
+\caption{Nepali: attention heatmaps, layers 0/3/6, all 8 heads, one 512-token held-out document.}
 \label{fig:nepali-attn}
 \end{figure}
 
-\begin{table}[htpb]
+\subsection{Entropy and Distance by Layer}
+
+\begin{table}[H]
 \centering
-\caption{Mean attention distance (token positions) at layers 0/3/6, heads 0--3, 4-epoch model.}
-\begin{tabular}{lrrrr}
+\caption{Per-head entropy (bits, $\log_2$) at layers 0/3/6, all 8 heads, 4-epoch model. Higher entropy = more diffuse attention over the available keys; lower = more concentrated on a few positions.}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
 \toprule
-\textbf{Layer} & \multicolumn{4}{c}{Mean distance (heads 0--3)} \\
+\textbf{Layer} & \multicolumn{8}{c}{Entropy, bits (heads 0--7)} \\
 \midrule
-Hindi, layer 0 & 35.2 & 115.4 & 37.0 & 52.0 \\
-Hindi, layer 3 & 24.5 & 7.0 & 151.5 & 20.3 \\
-Hindi, layer 6 & 131.8 & 123.8 & 124.1 & 159.0 \\
+Hindi, layer 0 & 5.96 & 7.25 & 5.00 & 6.44 & 7.22 & 7.31 & 7.06 & 6.66 \\
+Hindi, layer 3 & 3.53 & 3.30 & 4.55 & 2.61 & 4.34 & 1.88 & 3.62 & 1.54 \\
+Hindi, layer 6 & 4.53 & 5.72 & 3.58 & 3.23 & 3.69 & 2.40 & 4.11 & 3.12 \\
 \midrule
-Nepali, layer 0 & 15.9 & 30.3 & 22.8 & 27.5 \\
-Nepali, layer 3 & 8.6 & 1.0 & 23.0 & 12.2 \\
-Nepali, layer 6 & 39.5 & 32.7 & 38.7 & 33.0 \\
+Nepali, layer 0 & 4.78 & 4.78 & 4.91 & 5.09 & 5.11 & 4.92 & 4.95 & 4.37 \\
+Nepali, layer 3 & 2.83 & 3.08 & 3.55 & 2.52 & 3.24 & 2.85 & 1.51 & 1.41 \\
+Nepali, layer 6 & 2.16 & 2.84 & 2.70 & 2.46 & 3.12 & 1.92 & 1.51 & 2.53 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
+}
 \end{table}
 
-\textbf{Early layer (0) is diffuse and long-range} in both languages: entropy stays comparatively high and mean attention distance is large relative to layer 3 (Hindi 35--115, Nepali 16--33 positions) across all heads -- the model is not yet specializing into sharp local/positional structure this early in the stack.
-
-\textbf{Middle layer (3) is short-range-dominant with one long outlier}: 3 of Hindi's 4 shown heads sit at distance 7--25 (near-diagonal, adjacent-token attention), with one head reaching 151.5 -- a similar pattern in Nepali (1.0--23.0, one head essentially attending only to the immediately preceding token). This "mostly local, one long head" shape at this depth is consistent across both languages and is exactly the kind of pattern a small model develops for local syntactic/morphological agreement (e.g. adjective-noun, postposition-noun binding) while reserving one head per layer for occasional longer-range dependency tracking.
-
-\textbf{Late layer (6) is the most uniformly long-range} layer in both languages (Hindi 123.8--159.0, Nepali 32.7--39.5 across all four shown heads) -- every head at this depth attends broadly rather than locally, and the heatmaps (Figures~\ref{fig:hindi-attn}, \ref{fig:nepali-attn}) show pronounced vertical "attention-sink" stripes near the sequence start, consistent with a documented phenomenon (Xiao et al. 2023 and follow-ups) where some late-layer heads allocate attention to fixed early positions as a kind of no-op/overflow valve rather than encoding genuinely relevant long-range content.
-
-Nepali is consistently lower in absolute mean distance than Hindi at every layer (e.g. layer 6: 33--40 vs. Hindi's 124--159) -- plausibly related to Nepali's shorter average word length under its own tokenizer (higher fertility, more subwords per word per Phase 1's tokenizer report), meaning a fixed token-position window covers proportionally less surface text, so "local" attention in token-position terms covers a narrower span of actual content.
-
-\textbf{Word-level illustration}: Figures~\ref{fig:hindi-example-attn} and \ref{fig:nepali-example-attn} complement the position-indexed heatmaps above with a short, hand-picked sentence per language ("the king is sitting on his own throne" in Hindi and Nepali respectively), real decoded-subword tick labels (a bundled Noto Sans Devanagari font, since matplotlib has no Devanagari glyphs by default), and attention averaged across heads per layer for legibility at word granularity. Layer 6's near-total, single-column attention to the first token (\dn{राजा}/\dn{राजा}, "king") on both sentences is a clean, small-scale instance of the same attention-sink phenomenon visible in the position-indexed layer-6 heatmaps above -- more extreme here simply because the sentence is short (10 tokens) enough that one dominant sink column visually swamps everything else, where the same behavior is one thin stripe among 512 positions in the document-level figures.
-
-\begin{figure}[htpb]
+\begin{table}[H]
 \centering
-\includegraphics[width=\textwidth]{hindi_example_sentence_attention.png}
+\caption{Mean attention distance (token positions) at layers 0/3/6, all 8 heads, 4-epoch model.}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lrrrrrrrr}
+\toprule
+\textbf{Layer} & \multicolumn{8}{c}{Mean distance (heads 0--7)} \\
+\midrule
+Hindi, layer 0 & 40.0 & 116.1 & 30.6 & 67.0 & 101.0 & 117.0 & 128.3 & 73.9 \\
+Hindi, layer 3 & 46.0 & 69.3 & 159.1 & 30.4 & 52.9 & 12.2 & 13.0 & 108.2 \\
+Hindi, layer 6 & 132.8 & 107.0 & 164.6 & 161.9 & 166.2 & 185.6 & 147.7 & 117.9 \\
+\midrule
+Nepali, layer 0 & 16.5 & 28.4 & 20.9 & 23.4 & 32.5 & 25.3 & 30.8 & 14.3 \\
+Nepali, layer 3 & 11.4 & 17.9 & 22.9 & 6.5 & 15.3 & 16.5 & 8.5 & 24.3 \\
+Nepali, layer 6 & 35.1 & 36.8 & 36.1 & 40.1 & 29.2 & 42.6 & 43.1 & 37.0 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Early layer (0) is diffuse and long-range} in both languages, across the full 8-head span: entropy is uniformly high (Hindi 4.99--7.31 bits, Nepali 4.37--5.11 bits) and mean distance is large relative to layer 3 (Hindi 30.6--128.3, Nepali 14.3--32.5 positions) -- the model is not yet specializing into sharp local/positional structure this early in the stack. Nepali's entropy band sits noticeably lower and tighter than Hindi's even here, foreshadowing the distance gap below.
+    \item \textbf{Middle layer (3) splits into a local head and a long-range/diffuse head, and entropy and distance agree on which is which}: in Hindi, head 5 has both low entropy (1.88 bits) and the shortest distance (12.2, near-diagonal adjacent-token attention) of any head at this layer, while head 2 has both the highest entropy (4.55 bits) and by far the longest distance (159.1) -- the two independently-computed metrics point at the same head as "local" and the same head as "long-range." Nepali shows the same local/long-range split (head 6: entropy 1.51 bits, distance 8.5; head 2: entropy 3.55 bits, distance 22.9) -- notably at the \emph{same} head index (2) as Hindi's long-range head, in a fully independently-initialized and independently-trained model.
+    \item \textbf{A third, distinct role only becomes visible once all 8 heads are shown}: head 7 at layer 3 is the single most concentrated head of any shown in both languages (Hindi entropy 1.54 bits, Nepali entropy 1.41 bits -- both the lowest at this layer) while simultaneously attending far away (Hindi distance 108.2, Nepali distance 24.3 -- both near that layer's maximum) -- concentrated \emph{and} distant, the opposite combination from head 5/6's concentrated-and-near local pattern. This is a middle-layer instance of the same signature layer 6's sinks show below, and again appears at the identical head index (7) in both languages -- a pattern the earlier 4-head-only view of this analysis entirely missed, since head 7 falls outside heads 0--3.
+    \item \textbf{Late layer (6) has the longest mean distance but not the highest entropy} -- a real, informative mismatch, not a contradiction. Distance is the most uniformly long-range of any layer (Hindi 107.0--185.6, Nepali 29.2--43.1 across all 8 heads), but entropy (Hindi 2.40--5.72 bits, Nepali 1.51--3.12 bits) is actually \emph{lower} on average than layer 0's. In both languages, one head shows the clearest sink signature -- lowest entropy \emph{and} highest distance at once (Hindi head 5: 2.40 bits / 185.6; Nepali head 6: 1.51 bits / 43.1) -- while another shows the opposite pairing, highest entropy paired with the shortest distance at this layer (Hindi head 1: 5.72 bits / 107.0; Nepali head 4: 3.12 bits / 29.2). The heatmaps confirm the sink heads directly, showing pronounced vertical stripes near the sequence start at this depth, consistent with a documented phenomenon (Xiao et al. 2023 and follow-ups). This is exactly the case where mean distance alone would overstate how "diffuse" a head's behavior actually is -- why this report reports entropy alongside distance rather than distance in isolation.
+    \item \textbf{Nepali is consistently lower in absolute mean distance than Hindi at every layer} (e.g. layer 6: 29--43 vs. Hindi's 107--186) -- plausibly related to Nepali's shorter average word length under its own tokenizer (higher fertility, more subwords per word per Phase 1's report), meaning a fixed token-position window covers proportionally less surface text, so "local" attention in token-position terms covers a narrower span of actual content.
+\end{itemize}
+
+\subsection{Local/Positional vs. Content-Based Heads}
+
+\begin{itemize}[label=\textbullet]
+    \item \textbf{Clearest positional head}: layer 3 head 5 (Hindi, entropy 1.88 bits) / head 6 (Nepali, entropy 1.51 bits), with a heatmap (Figure~\ref{fig:hindi-attn}) that is essentially a single clean diagonal line one position wide. This head attends almost exclusively to whatever token immediately precedes the query, a fixed relative-offset rule that holds regardless of what that token actually is -- textbook \emph{positional}, not content-driven.
+    \item \textbf{Layer-6 sinks are positional too} (Hindi head 5, Nepali head 6, \S\ref{sec:attention}), just at a fixed \emph{absolute} rather than relative offset (concentrating on early positions regardless of query content) -- Xiao et al. 2023 frame sinks as exactly this kind of structural/positional behavior rather than semantic content-addressing.
+    \item \textbf{A second positional pattern, not a content one}: layer 3 head 7 (\S\ref{sec:attention}) is the most concentrated head at that layer in both languages yet attends far from the query -- structurally a \emph{middle-layer sink}, not a local head and not obviously content-addressing either, since its behavior (fixed far-back targeting) doesn't depend on what token is at the query position any more than layer 6's sinks do.
+    \item \textbf{Strongest candidate for content-based behavior}: layer 3 head 2, the highest-entropy, longest-distance head in \emph{both} languages at the identical head index (Hindi entropy 4.55 bits/distance 159.1, Nepali entropy 3.55 bits/distance 22.9) -- its heatmap is visibly broader and less rigidly diagonal than the positional heads' single lines, consistent with attending more on the basis of what a key contains than strictly how far back it sits. This report does not have direct evidence (e.g. tracking whether the same head follows a specific repeated word across different documents) to confidently call it content-based rather than simply a wider local window, so it is reported as a plausible reading, not a confirmed one -- though its replication at the same head index in two independently-trained models is at least consistent with it being a real, structurally-preferred role rather than noise.
+    \item \textbf{On balance}: the heads that clearly emerge at this model scale (26.5M params) and training budget are predominantly positional -- fixed relative-offset local heads and fixed absolute/far-offset sinks at both a middle and the final layer -- rather than unambiguously content-based. That is consistent with content-addressing typically being a capability that scales with model size and training compute beyond what is available here, and is reported as a genuine finding of this analysis rather than glossed over.
+\end{itemize}
+
+\subsection{Word-Level Illustration}
+
+Figures~\ref{fig:hindi-example-attn} and \ref{fig:nepali-example-attn} complement the position-indexed heatmaps above with a short, hand-picked sentence per language ("the king is sitting on his own throne" in Hindi and Nepali respectively), real decoded-subword tick labels (a bundled Noto Sans Devanagari font, since matplotlib has no Devanagari glyphs by default), and attention averaged across heads per layer for legibility at word granularity. Layer 6's near-total, single-column attention to the first token (\dn{राजा}/\dn{राजा}, "king") on both sentences is a clean, small-scale instance of the same attention-sink phenomenon visible in the position-indexed layer-6 heatmaps above -- more extreme here simply because the sentence is short (10 tokens) enough that one dominant sink column visually swamps everything else, where the same behavior is one thin stripe among 512 positions in the document-level figures.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{hindi_example_sentence_attention.png}
 \caption{Hindi: \dn{राजा अपने सिंहासन पर बैठा है।} ("the king is sitting on his own throne"), head-averaged attention, layers 0/3/6.}
 \label{fig:hindi-example-attn}
 \end{figure}
 
-\begin{figure}[htpb]
+\begin{figure}[H]
 \centering
-\includegraphics[width=\textwidth]{nepali_example_sentence_attention.png}
+\includegraphics[width=0.85\textwidth]{nepali_example_sentence_attention.png}
 \caption{Nepali: \dn{राजा आफ्नो सिंहासनमा बसेका छन्।} ("the king is sitting on his own throne"), head-averaged attention, layers 0/3/6.}
 \label{fig:nepali-example-attn}
 \end{figure}
@@ -250,32 +345,32 @@ Nepali is consistently lower in absolute mean distance than Hindi at every layer
 
 \begin{table}[htpb]
 \centering
-\caption{Resource usage, both languages, identical architecture and recipe, 4 epochs, 2 GPUs/language (DDP) run in parallel on 4 total RTX 2080 Ti GPUs. GPU-hours = wall-clock $\times$ GPUs used, not wall-clock alone. Nepali's wall-clock is the true sum across an interrupted-and-resumed run's two process segments (\S\ref{sec:methodology}), not a single segment's elapsed time.}
+\caption{Resource usage, both languages, identical architecture and recipe, 4 epochs, 2 GPUs/language (DDP) run in parallel on 4 total RTX 2080 Ti GPUs. GPU-hours = wall-clock $\times$ GPUs used, not wall-clock alone.}
 \begin{tabular}{lrr}
 \toprule
 \textbf{Metric} & \textbf{Hindi} & \textbf{Nepali} \\
 \midrule
-Total steps & 71{,}851 & 89{,}845 \\
+Total steps & 71{,}977 & 90{,}036 \\
 GPUs used (DDP world size) & 2 & 2 \\
-Wall-clock (hours) & 3.98 & 5.02 \\
-GPU-hours & 7.96 & 10.04 \\
-Avg. tokens/sec (aggregate) & 164{,}726 & 163{,}663 \\
+Wall-clock (hours) & 4.00 & 5.02 \\
+GPU-hours & 8.01 & 10.05 \\
+Avg. tokens/sec (aggregate) & 163{,}373 & 163{,}105 \\
 Peak GPU memory (MB, per GPU) & 7{,}563 & 7{,}563 \\
-Train corpus tokens & 588{,}603{,}045 & 736{,}008{,}893 \\
+Train corpus tokens & 589{,}628{,}982 & 737{,}570{,}996 \\
 Effective epochs run & 4.000 & 4.000 \\
-Final train loss & 3.0631 & 3.3017 \\
-Final val loss & 3.0690 & 3.1695 \\
-Loss / GPU-hour & 0.3848 & 0.3288 \\
+Final train loss & 3.0604 & 3.3479 \\
+Final val loss & 3.0415 & 3.1451 \\
+Loss / GPU-hour & 0.3823 & 0.3332 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-With architecture, hyperparameters, and hardware held identical between the two runs, the only real independent variable is corpus size (Nepali's 736.0M train tokens is 25\% larger than Hindi's 588.6M), and the results track it closely: throughput (tokens/sec) and peak per-GPU memory are effectively identical across languages (as expected -- same model, same per-GPU batch shape, same GPU pair), while wall-clock (and thus GPU-hours) scales roughly proportionally with corpus size. Peak GPU memory (7,563MB/GPU, 68\% of 11GB) is markedly higher than an earlier measurement on this project (4,123MB) purely because micro-batch size changed from 16 to 32 (\S\ref{sec:methodology}) -- using more of the available headroom at no throughput cost, once re-measured on the current environment. "Loss per GPU-hour" divides by wall-clock $\times$ 2 GPUs (not wall-clock alone, which would understate true compute cost for a DDP run) and remains lower for Nepali (0.3288 vs. Hindi's 0.3848), consistent with the BPB finding in \S\ref{sec:pretraining-results} that Nepali's model is not meaningfully behind Hindi's on a tokenizer-normalized basis, despite costing more GPU-hours to reach that point.
+With architecture, hyperparameters, and hardware held identical between the two runs, the only real independent variable is corpus size (Nepali's 737.6M train tokens is 25\% larger than Hindi's 589.6M), and the results track it closely: throughput (tokens/sec) and peak per-GPU memory are effectively identical across languages (as expected -- same model, same per-GPU batch shape, same GPU pair), while wall-clock (and thus GPU-hours) scales roughly proportionally with corpus size. Peak GPU memory (7,563MB/GPU, 67\% of 11GB) reflects the micro-batch-32 setting (\S\ref{sec:methodology}), chosen for its throughput advantage over micro-batch 16 rather than for the extra headroom it happens to use. "Loss per GPU-hour" divides by wall-clock $\times$ 2 GPUs (not wall-clock alone, which would understate true compute cost for a DDP run) and remains lower for Nepali (0.3332 vs. Hindi's 0.3823), consistent with the BPB finding in \S\ref{sec:pretraining-results} that Nepali's model is not meaningfully behind Hindi's on a tokenizer-normalized basis, despite costing more GPU-hours to reach that point.
 
 \section{Bonus: Positional Embedding Ablation}
 \label{sec:nope}
 
-Both languages were also trained with \texttt{ModelConfig.use\_\allowbreak{}pos\_\allowbreak{}emb=False} (\texttt{<lang>/\allowbreak{}train/\allowbreak{}pretrain.py --ablation-no-pos-emb}) -- identical architecture, data, and hyperparameters, but \texttt{self.pos\_\allowbreak{}emb} is never constructed and never added to the token embedding, so the only positional signal available to the model is whatever the causal attention mask itself implies (a query can only attend to keys at or before its own position, which is itself weak, order-dependent information). Trained for 1 epoch (17,963 / 22,462 steps respectively, \S\ref{sec:pretraining-results}) rather than the main run's 4, to keep the bonus ablation's added GPU-hours proportionate to its bonus status.
+Both languages were also trained with \texttt{ModelConfig.use\_\allowbreak{}pos\_\allowbreak{}emb=False} (\texttt{<lang>/\allowbreak{}train/\allowbreak{}pretrain.py --ablation-no-pos-emb}) -- identical architecture, data, and hyperparameters, but \texttt{self.pos\_\allowbreak{}emb} is never constructed and never added to the token embedding, so the only positional signal available to the model is whatever the causal attention mask itself implies (a query can only attend to keys at or before its own position, which is itself weak, order-dependent information). Trained for 1 epoch (17,995 / 22,509 steps respectively, \S\ref{sec:pretraining-results}) rather than the main run's 4, to keep the bonus ablation's added GPU-hours proportionate to its bonus status.
 
 \textbf{Comparison design}: a same-step checkpoint from the main run is not a clean single-variable comparison against the NoPE-final checkpoint on its own, because the two runs are on different cosine LR schedules -- at the step NoPE finishes (95\% through its own 1-epoch schedule, LR near its floor), the main run is only $\sim$24--25\% through its 4-epoch schedule, LR still comparatively high. So three points are reported per language rather than one: the NoPE run's own final checkpoint, the main run's checkpoint at that same step number (same number of gradient updates, but an unfinished LR schedule), and the main run's true final checkpoint (fully trained, the model actually used elsewhere in this report).
 
@@ -287,9 +382,9 @@ Both languages were also trained with \texttt{ModelConfig.use\_\allowbreak{}pos\
 & \multicolumn{2}{c}{\textbf{Hindi}} & \multicolumn{2}{c}{\textbf{Nepali}} \\
 \textbf{Checkpoint} & \textbf{PPL} & \textbf{BPB} & \textbf{PPL} & \textbf{BPB} \\
 \midrule
-NoPE, final (1 epoch) & 26.008 & 0.5014 & 29.553 & 0.4426 \\
-Main, same step & 26.450 & 0.5040 & 30.169 & 0.4453 \\
-Main, final (4 epochs) & \textbf{20.687} & \textbf{0.4661} & \textbf{23.597} & \textbf{0.4132} \\
+NoPE, final (1 epoch) & 25.618 & 0.4999 & 29.248 & 0.4422 \\
+Main, same step & 25.986 & 0.5021 & 29.941 & 0.4453 \\
+Main, final (4 epochs) & \textbf{20.504} & \textbf{0.4656} & \textbf{23.463} & \textbf{0.4133} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -301,31 +396,22 @@ Main, final (4 epochs) & \textbf{20.687} & \textbf{0.4661} & \textbf{23.597} & \
 \label{fig:nope-loss}
 \end{figure}
 
-\textbf{Against the fully-trained main model, removing positional embeddings costs a consistent $\sim$25\% in test PPL} (Hindi: $+$25.7\%, Nepali: $+$25.2\%) -- a real, substantial, and strikingly similar-sized effect in both languages, given how different their morphology and tokenizer fertility are. This is the comparison that matters most practically: it says a would-be Phase 3 user of these checkpoints genuinely needs the positional embeddings that are actually there.
+\textbf{Against the fully-trained main model, removing positional embeddings costs a consistent $\sim$25\% in test PPL} (Hindi: $+$24.9\%, Nepali: $+$24.7\%) -- a real, substantial, and strikingly similar-sized effect in both languages, given how different their morphology and tokenizer fertility are. This is the comparison that matters most practically: it says a would-be Phase 3 user of these checkpoints genuinely needs the positional embeddings that are actually there.
 
-\textbf{Against the same-step main checkpoint, NoPE is very slightly \emph{better}} (Hindi: $-$1.7\%, Nepali: $-$2.0\%) -- the LR-schedule confound described above working exactly as expected: at that step, main's LR hasn't decayed enough yet for its optimization to have caught up to where it needs to be, while NoPE's shorter, fully-decayed schedule lets it finish converging on its own (smaller) budget. This does \emph{not} mean NoPE is competitive with a properly-trained positional model -- it means step-count alone is the wrong axis to compare two runs on different schedules, which is exactly why this section reports the main-final point too rather than stopping here.
+\textbf{Against the same-step main checkpoint, NoPE is very slightly \emph{better}} (Hindi: $-$1.4\%, Nepali: $-$2.3\%) -- the LR-schedule confound described above working exactly as expected: at that step, main's LR hasn't decayed enough yet for its optimization to have caught up to where it needs to be, while NoPE's shorter, fully-decayed schedule lets it finish converging on its own (smaller) budget. This does \emph{not} mean NoPE is competitive with a properly-trained positional model -- it means step-count alone is the wrong axis to compare two runs on different schedules, which is exactly why this section reports the main-final point too rather than stopping here.
 
 \textbf{Training loss barely distinguishes the two configurations} (Figure~\ref{fig:nope-loss}) even though held-out test PPL differs by $\sim$25\% at the main-final comparison -- the two curves are visually almost indistinguishable across the whole comparison window in both languages. This is a genuinely interesting split: teacher-forced next-token training loss, averaged over random windows, is dominated by short local context (predicting the next subword of a partially-typed word, or the next word after a strong local collocation, rarely needs precise positional information at all), so a model with no positional embeddings can still drive this loss down almost as effectively via the causal mask's implicit ordering signal alone. The held-out PPL gap only shows up once evaluated over full, longer documents where consistent long-range positional reasoning (not just strong local prediction) starts to matter -- consistent with the broader finding in the positional-encoding literature (e.g. Kazemnejad et al. 2023) that causally-masked NoPE models can partially self-organize implicit position information for short-range prediction, but lag an explicitly-positional model on tasks/evaluations that stress longer-range structure.
 
-Generation-quality metrics (chrF++ greedy) show the same main-final vs. NoPE-final gap directionally (Hindi: 19.905 vs. 14.913; Nepali: 24.937 vs. 18.411), but the same-step comparison does \emph{not} reproduce the "NoPE slightly ahead" pattern seen in PPL/BPB for this noisier, 50-sample metric (Hindi same-step 18.481, Nepali same-step 18.391 -- both between the other two points rather than below NoPE) -- a reminder that the LR-schedule confound's direction is reliable for the aggregate, low-variance PPL/BPB metrics but not guaranteed to reproduce cleanly in a 50-sample generation-quality metric with substantially more sampling variance.
+Generation-quality metrics (chrF++ greedy) show the same main-final vs. NoPE-final gap directionally (Hindi: 19.988 vs. 15.200; Nepali: 19.876 vs. 17.415), but the same-step comparison does \emph{not} reproduce the "NoPE slightly ahead" pattern seen in PPL/BPB for this noisier, 50-sample metric (Hindi same-step 16.802, Nepali same-step 17.601 -- both between the other two points rather than below NoPE) -- a reminder that the LR-schedule confound's direction is reliable for the aggregate, low-variance PPL/BPB metrics but not guaranteed to reproduce cleanly in a 50-sample generation-quality metric with substantially more sampling variance.
 
 \section{Challenges and Limitations}
 \label{sec:challenges}
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Hardware}: RTX 2080 Ti GPUs (11GB, Turing architecture) rather than Colab/A100 -- fast enough for fp16 tensor cores but with no native bf16 support (and no TF32 either -- that requires Ampere or newer, so it was never a candidate optimization here), and small enough that a single 64-sample forward pass at $T_{\max}=512$ genuinely OOMs (self-attention scores scale $O(B \cdot h \cdot T^2)$). Resolved with micro-batching, effective batch 64 throughout (\S\ref{sec:methodology}); the machine gained 2 more GPUs mid-project (previously-occupied GPUs freed up), enabling a genuine speedup via DistributedDataParallel.
-    \item \textbf{An infrastructure failure destroyed the first completed 4-epoch run}: the cluster's scratch storage (used for checkpoints, logs, and the binarized corpus, for I/O-speed reasons) is wiped on a periodic cycle with no warning visible from inside a session. It took the first run's checkpoints and logs entirely (no backup existed -- Weights \& Biases only logs metrics, never weight artifacts), and separately took the binarized corpus and even the processed JSONL corpus underneath it. The processed corpus was recoverable from a public Hugging Face repo this project already pushes Phase 1 deliverables to; the binarized shards were regenerated from that (see the \texttt{binarize\_\allowbreak{}split} speedup below); the checkpoints were not recoverable and the run was retrained from scratch. \textbf{Fix going forward}: final checkpoints are now also pushed to that same Hugging Face repo (\texttt{scripts/\allowbreak{}publish/\allowbreak{}push\_\allowbreak{}checkpoints\_\allowbreak{}to\_\allowbreak{}hf.py}) immediately after training, rather than left solely on scratch storage.
-    \item \textbf{A compute-allocation walltime limit interrupted Nepali's retrain mid-run} (\S\ref{sec:methodology}) -- an operational constraint distinct from the scratch-wipe issue above, encountered because the retrain's total time budget wasn't checked against the allocation's remaining walltime before launching. Full-state checkpointing meant this cost under 1,000 steps of progress, not the run; \texttt{--resume-from} continued the identical LR schedule and the same wandb run under a fresh allocation. \textbf{Lesson for future launches}: check remaining allocation walltime \emph{before} committing to a multi-hour run, not partway through.
-    \item \textbf{Two real metric-correctness bugs, caught and fixed}: (1) \texttt{scripts/\allowbreak{}eval/\allowbreak{}eval\_\allowbreak{}generation.py}'s ROUGE-L was silently 0.000 for every Hindi/Nepali generation pair -- Google's \texttt{rouge\_\allowbreak{}score} library's default tokenizer regex-filters to \texttt{[a-z0-9]} before scoring, which reduces any all-Devanagari string to an empty token list, and LCS over two empty lists is trivially 0/0 (returned as 0.0, not an error). Fixed by replacing the library dependency with a $\sim$20-line whitespace-token LCS F-measure computed directly. (2) \texttt{eval\_\allowbreak{}generation.py}'s chrF++ was actually plain chrF: \texttt{sacrebleu.corpus\_\allowbreak{}chrf()} defaults to \texttt{word\_\allowbreak{}order=0} (character n-grams only), and chrF++ specifically requires \texttt{word\_\allowbreak{}order=2} (character n-grams plus word uni/bigram F-score, Popovi\'c 2017) -- every chrF++ number in this project prior to the fix was actually plain chrF, mislabeled. Fixed by passing \texttt{word\_\allowbreak{}order=2} explicitly; all generation-quality numbers in this report reflect the corrected metric.
-    \item \textbf{Two real launch/accounting bugs, caught and fixed}: (1) the first attempt at launching both languages' single-GPU training runs set \texttt{CUDA\_\allowbreak{}VISIBLE\_\allowbreak{}DEVICES=1} together with \texttt{--device cuda:1} for Nepali -- the environment variable restricts \emph{and remaps} that process's view of the GPUs, so the only visible device becomes index 0, and \texttt{cuda:1} then addresses a device that doesn't exist from that process's perspective (\texttt{invalid device ordinal}). Fixed by dropping \texttt{CUDA\_\allowbreak{}VISIBLE\_\allowbreak{}DEVICES} for that (single-process) launch path. (2) \texttt{scripts/\allowbreak{}eval/\allowbreak{}resource\_\allowbreak{}comparison.py}'s wall-clock/GPU-hours/effective-epochs computation assumed a run was one continuous process -- correct for a normal run, but silently wrong for Nepali's interrupted-and-resumed one (each process resets its own elapsed-time counter to zero, so a plain \texttt{max()} over the combined log picked up only one segment, and deriving "tokens seen" from the final record's \texttt{tokens\_\allowbreak{}per\_\allowbreak{}sec} $\times$ \texttt{wall\_\allowbreak{}clock\_\allowbreak{}s} recovered only the resumed segment's tokens). Fixed to sum wall-clock across every process segment and to derive tokens seen from \texttt{total\_\allowbreak{}steps} $\times$ \texttt{tokens\_\allowbreak{}per\_\allowbreak{}step} directly (correct regardless of how many segments a run had) -- see \S\ref{sec:resources}'s corrected numbers.
-    \item \textbf{Binarization speedup}: \texttt{scripts/\allowbreak{}train/\allowbreak{}dataset.py::binarize\_\allowbreak{}split} originally tokenized every document twice (a first pass just to count total tokens for the output memmap's shape, a second pass to actually write them). Rewritten to a single streamed pass -- SentencePiece's own \texttt{encode(..., num\_\allowbreak{}threads=N)} batch-encodes each chunk with real multi-threading, and results are streamed straight to a plain binary file rather than a pre-sized \texttt{np.memmap} (the read side already infers array length from file size, so this needed no downstream changes). Regenerating both languages' binarized shards after the scratch-wipe recovery above took low single-digit minutes with the rewrite, using all available CPU cores, versus a single-threaded double pass that hadn't finished a full 200k-document progress checkpoint after 12+ minutes on the same machine.
+    \item \textbf{Compute-bound, memory-constrained hardware}: RTX 2080 Ti GPUs (11GB, Turing architecture) support fast fp16 tensor cores but no native bf16 (and no TF32 -- that needs Ampere or newer), and a single 64-sample forward pass at $T_{\max}=512$ genuinely OOMs, since self-attention scores scale $O(B \cdot h \cdot T^2)$. This forced micro-batching (\S\ref{sec:methodology}) and made the compute-bound-vs-memory-bound distinction concrete rather than theoretical: a larger single-GPU micro-batch measurably did \emph{not} speed up training, because the bottleneck here is GPU compute throughput, not how the batch is shaped -- the real lever for more speed was more GPUs computing in parallel (DistributedDataParallel), not a bigger batch on one.
+    \item \textbf{Fixed context length from learned absolute positional embeddings}: choosing learned absolute embeddings over RoPE/relative schemes (\S\ref{sec:architecture}) trades away extrapolation past $T_{\max}=512$ for implementation simplicity -- a real architectural limitation this project accepted deliberately rather than one that emerged by accident, and one the bonus ablation (\S\ref{sec:nope}) shows is doing real work, not free to remove.
     \item \textbf{Diminishing but real returns from more epochs}: the loss curves (Figure~\ref{fig:loss}) show most of the improvement concentrated in roughly the first epoch, with slower gains thereafter -- more epochs still helped through the 4th, so this project's specific token budget doesn't demonstrate where the point of zero marginal return actually is.
+    \item \textbf{PPL and BPB disagree on which language's model is better} (\S\ref{sec:pretraining-results}): Hindi has lower raw perplexity but Nepali has lower bits-per-byte, a direct consequence of the two languages using separately-trained tokenizers with different fertility. Reconciling this required using the byte-normalized metric as the fair cross-language comparison rather than trusting whichever number looked better.
 \end{itemize}
-
-\section{Summary and Phase 3 Readiness}
-
-Both models were implemented from scratch in raw PyTorch, verified for exact causal-masking correctness, pretrained independently to 4 full epochs over their own corpora using DistributedDataParallel (2 GPUs/language), and evaluated on PPL/BPB, generation quality, and attention structure. Loss curves are smooth and healthy with no overfitting; PPL/BPB diverge in a genuinely interpretable way (Hindi lower PPL, Nepali lower BPB, reconciled by tokenizer-fertility differences rather than one model being unambiguously better); generation is fluent and grammatically well-formed Devanagari text even though it diverges topically from single fixed references (expected for open-ended generation, not a defect); attention heatmaps confirm the causal mask visually while showing an interpretable diffuse-early/mostly-local-middle/long-range-late depth pattern in both languages, illustrated at both document scale and word scale (\S\ref{sec:attention}); and the bonus positional-embedding ablation (\S\ref{sec:nope}) shows a consistent $\sim$25\% test-PPL cost to removing positional embeddings in both languages, despite training loss barely distinguishing the two configurations -- the clearest single piece of evidence in this report that explicit positional information is doing real, measurable work on held-out generalization specifically, not just on the training objective.
-
-Both checkpoints are saved in the full-state, resume-capable format the assignment requires (model/optimizer/scheduler/step/config), at \texttt{<lang>/\allowbreak{}train/\allowbreak{}checkpoints/\allowbreak{}latest.pt}, ready as the starting point for Phase 3's reasoning finetuning without any format changes. They are pushed to a public Hugging Face repo (\url{https://huggingface.co/shrey1211/lma-indic-models-shrey715/tree/main/checkpoints}) alongside Phase 1's deliverables and the bonus NoPE ablation checkpoints -- a large-artifact link a grader can open without requesting access, and a durable copy independent of this project's local scratch storage (\S\ref{sec:challenges}).
 
 \end{document}

@@ -37,6 +37,13 @@ sns.set_theme(style="whitegrid", context="notebook", font_scale=1.05)
 
 
 def _load_metrics(metrics_path: Path) -> list[dict]:
+    """
+    Purpose: Read a metrics.jsonl file into a list of records, in file
+        (chronological) order.
+    Parameters:
+        metrics_path: Path to <lang>/train/logs*/metrics.jsonl.
+    Return: List of parsed JSON records (empty if the file doesn't exist).
+    """
     if not metrics_path.exists():
         return []
     with open(metrics_path, "r", encoding="utf-8") as f:
@@ -51,6 +58,11 @@ def plot_loss_curves(repo_root: Path, out_dir: Path) -> None:
         cleaner signal) -- both in the language's own color from PALETTE, so
         the distinction reads as train-vs-val within a panel while the color
         stays consistent with every other figure in the report.
+    Parameters:
+        repo_root: Repository root path.
+        out_dir: Destination directory for the figure (created if needed).
+    Return: None (writes loss_curves.png, or prints and returns early if
+        neither language has metrics.jsonl data yet).
     """
     any_data = False
     frames = {}

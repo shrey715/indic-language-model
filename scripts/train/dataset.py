@@ -8,19 +8,14 @@ the random-crop windowed dataset/batch sampler that reads from it. Shared
 between both languages -- only the JSONL path, tokenizer model, and output
 path differ per language, supplied by the thin wrapper (<lang>/train/binarize.py).
 
-Document-boundary decision (must be explicit, not left implicit): Phase 1's
-tokenizer training deliberately left BOS/EOS unconfigured ("Post-processor:
-none configured -- deferred to Phase 2's dataloader," see
-scripts/processing/tokenizer/train.py's module docstring). This module
-resolves that deferral: documents are concatenated back-to-back into one
-flat token stream with **no reserved separator token id**. At |V|=8192 with
-byte_fallback already claiming a meaningful slice of the id space, there is
-no vocab slot that's obviously "free" to repurpose as a boundary marker
-without retraining the tokenizer, and a majority of nanoGPT-scale pretraining
-setups skip a separator anyway -- the cost is that a small fraction of
-512-token training windows straddle a document boundary, which is standard
-practice at this corpus/window scale and not worth the vocab/retraining cost
-to avoid.
+Document-boundary decision (must be explicit, not left implicit): the
+tokenizer's SentencePiece control symbols already reserve a real `eos_id`
+(id 2 for both languages, unused by `encode()` unless requested -- see
+scripts/processing/tokenizer/train.py's module docstring, "Post-processor:
+none configured -- deferred to Phase 2's dataloader"). This module resolves
+that deferral: each document is encoded with `add_eos=True`, so the flat
+token stream is a sequence of `doc_1_tokens, eos, doc_2_tokens, eos, ...`
+rather than documents run together with nothing marking the boundary.
 
 Usage:
     from scripts.train.dataset import binarize_split, PackedTextDataset, get_batch
@@ -72,8 +67,8 @@ def binarize_split(jsonl_path: Path, tokenizer_model_path: Path, out_bin_path: P
     """
     Purpose: Tokenize every document in a cleaned split JSONL with the
         language's trained SentencePiece tokenizer and write the
-        concatenated token ids as a flat uint16 binary shard (see module
-        docstring for the no-separator document-boundary decision).
+        concatenated token ids (each document followed by `eos_id`, see
+        module docstring) as a flat uint16 binary shard.
 
         Single pass, streamed in chunks of BINARIZE_CHUNK_DOCS documents:
         each chunk is batch-encoded with SentencePiece's own multi-threaded
@@ -106,7 +101,7 @@ def binarize_split(jsonl_path: Path, tokenizer_model_path: Path, out_bin_path: P
 
     def flush_chunk(texts: list[str], out_f) -> None:
         nonlocal n_docs, n_tokens, n_bytes
-        ids_batch = sp.encode(texts, out_type=int, num_threads=num_threads)
+        ids_batch = sp.encode(texts, out_type=int, num_threads=num_threads, add_eos=True)
         chunk_tokens = sum(len(ids) for ids in ids_batch)
         flat = np.fromiter((tok_id for ids in ids_batch for tok_id in ids), dtype=DTYPE, count=chunk_tokens)
         out_f.write(flat.tobytes())

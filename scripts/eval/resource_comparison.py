@@ -38,6 +38,12 @@ LANGS = ["hindi", "nepali"]
 
 @dataclass
 class ResourceSummary:
+    """
+    Purpose: One language's resource-usage summary, computed from its
+        metrics.jsonl and checkpoint config -- the row rendered into
+        report/phase2/figures/resource_comparison.md.
+    """
+
     lang: str
     total_steps: int
     wall_clock_hours: float
@@ -100,6 +106,13 @@ def _wall_clock_hours_across_segments(train_records: list[dict]) -> float:
 
 
 def _load_metrics(metrics_path: Path) -> list[dict]:
+    """
+    Purpose: Read a metrics.jsonl file into a list of records, in file
+        (chronological) order.
+    Parameters:
+        metrics_path: Path to <lang>/train/logs/metrics.jsonl.
+    Return: List of parsed JSON records (empty if the file doesn't exist).
+    """
     if not metrics_path.exists():
         return []
     with open(metrics_path, "r", encoding="utf-8") as f:
@@ -171,6 +184,10 @@ def render_comparison_table(summaries: list[ResourceSummary]) -> str:
     """
     Purpose: Render a markdown comparison table from per-language summaries,
         for report/phase2/figures/resource_comparison.md.
+    Parameters:
+        summaries: One ResourceSummary per language, in the order they
+            should appear as table columns.
+    Return: Full markdown table as a string.
     """
     header = "| Metric | " + " | ".join(s.lang.capitalize() for s in summaries) + " |"
     sep = "|---" * (len(summaries) + 1) + "|"
