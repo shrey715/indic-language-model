@@ -16,6 +16,14 @@ docs/*.md
 # suppressed `git status` showing the models symlink all session.
 hindi/data
 nepali/data
+# Phase 3 synthetic reasoning dataset -- also a symlink to ssd_scratch, same
+# trailing-slash pitfall as hindi/data/nepali/data above. Fully reproducible
+# from the committed generator (hindi/reasoning/generate.py + a fixed seed)
+# in well under a second, so there's no reproducibility argument for
+# committing the generated JSONL itself -- durable copy lives on HF
+# (scripts/publish/push_to_hf.py), same convention as the Phase 1 corpus.
+hindi/reasoning/data
+nepali/reasoning/data
 *.arpa
 *.binary
 # Phase 2 checkpoints -- also symlinks to ssd_scratch (multi-hour training
@@ -33,6 +41,10 @@ nepali/train/checkpoints
 # trailing-slash pitfall as the main checkpoints above.
 hindi/train/checkpoints_no_pos_emb
 nepali/train/checkpoints_no_pos_emb
+# Phase 3 reasoning-finetuning checkpoints -- also a symlink to ssd_scratch,
+# same reasoning and trailing-slash pitfall as the main/no_pos_emb checkpoints above.
+hindi/train/checkpoints_finetune
+nepali/train/checkpoints_finetune
 # Tokenizer .model/.vocab files -- real (non-symlinked) directories, but
 # duplicated on the public HF repo (all 5 swept vocab sizes, both languages,
 # verified byte-identical) since Phase 1, so tracking them here too was pure
@@ -121,13 +133,16 @@ cover/
 # Django stuff:
 *.log
 # Exceptions to the blanket *.log rule above: Phase 2's actual training run
-# logs (main + the bonus no-positional-embedding ablation variant), the
-# reproducible artifacts this project's report/figures are drawn from --
-# small text files, unlike the checkpoints/data they sit next to.
+# logs (main + the bonus no-positional-embedding ablation variant) and Phase
+# 3's finetuning run logs -- the reproducible artifacts this project's
+# report/figures are drawn from -- small text files, unlike the
+# checkpoints/data they sit next to.
 !hindi/train/logs/run.log
 !nepali/train/logs/run.log
 !hindi/train/logs_no_pos_emb/run.log
 !nepali/train/logs_no_pos_emb/run.log
+!hindi/train/logs_finetune/run.log
+!nepali/train/logs_finetune/run.log
 local_settings.py
 db.sqlite3
 db.sqlite3-journal

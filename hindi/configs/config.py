@@ -30,6 +30,7 @@ import yaml
 
 from scripts.common.paths import get_repo_root
 from scripts.model.transformer import ModelConfig
+from scripts.train.finetune import FinetuneConfig
 from scripts.train.pretrain import TrainConfig
 
 LANG = "hindi"
@@ -73,6 +74,16 @@ def get_train_config(max_steps: int | None = None) -> TrainConfig:
     return config
 
 
+def get_finetune_config() -> FinetuneConfig:
+    """
+    Purpose: Hindi's Phase 3 reasoning-finetuning config, loaded from
+        config.yaml's `finetune:` block -- mirrors get_train_config's pattern.
+    """
+    finetune_yaml = dict(_load_yaml_config()["finetune"])
+    finetune_yaml["betas"] = tuple(finetune_yaml["betas"])
+    return FinetuneConfig(**finetune_yaml)
+
+
 def get_paths(repo_root: Path | None = None) -> dict[str, Path]:
     """
     Purpose: Every filesystem path hindi/train/*.py and hindi/eval/*.py
@@ -93,4 +104,11 @@ def get_paths(repo_root: Path | None = None) -> dict[str, Path]:
         "meta_json": lang_dir / "data" / "binarized" / "meta.json",
         "checkpoint_dir": lang_dir / "train" / "checkpoints",
         "log_dir": lang_dir / "train" / "logs",
+        "reasoning_dir": lang_dir / "reasoning" / "data",
+        "reasoning_train_jsonl": lang_dir / "reasoning" / "data" / "train.jsonl",
+        "reasoning_val_jsonl": lang_dir / "reasoning" / "data" / "val.jsonl",
+        "reasoning_test_jsonl": lang_dir / "reasoning" / "data" / "test.jsonl",
+        "reasoning_stats_json": lang_dir / "reasoning" / "data" / "generation_stats.json",
+        "finetune_checkpoint_dir": lang_dir / "train" / "checkpoints_finetune",
+        "finetune_log_dir": lang_dir / "train" / "logs_finetune",
     }

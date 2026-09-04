@@ -1,0 +1,208 @@
+{
+  "pretrained": {
+    "exact_match": 0.0,
+    "per_family": {
+      "pairwise_symbolic": 0.0,
+      "chain_5hop": 0.0,
+      "pairwise_numeric": 0.0,
+      "chain_4hop": 0.0,
+      "transitive_3": 0.0,
+      "numeric_multi": 0.0
+    },
+    "n_examples": 4500
+  },
+  "finetuned": {
+    "exact_match": 0.20777777777777778,
+    "per_family": {
+      "pairwise_symbolic": 0.5046728971962616,
+      "chain_5hop": 0.14222222222222222,
+      "pairwise_numeric": 0.11406844106463879,
+      "chain_4hop": 0.30357142857142855,
+      "transitive_3": 0.19415807560137457,
+      "numeric_multi": 0.13279678068410464
+    },
+    "n_examples": 4500
+  },
+  "qualitative_examples": [
+    {
+      "prompt": "अर्जुन र प्रविण मध्ये, अर्जुन बढी छिटो छ। यी सबैमा सबैभन्दा कम छिटो को हो? उत्तर:",
+      "gold": "प्रविण",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक राम्रो छ कि तपाईंले आफ्नो",
+      "finetuned_pred": "प्रविण",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "बत्ती र चश्मा मध्ये, बत्ती बढी महँगो छ। यी सबैमा सबैभन्दा महँगो को हो? उत्तर:",
+      "gold": "बत्ती",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक राम्रो विकल्प हो कि तपाईंको",
+      "finetuned_pred": "बोतल",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "इन्दिरा, विनोद भन्दा अग्लो छ। सपना को तुलनामा विनोद बढी अग्लो छ। अर्जुन, इन्दिरा भन्दा अग्लो छ। महेश को तुलनामा सपना बढी अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
+      "gold": "अर्जुन",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
+      "finetuned_pred": "टेबल",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "अर्जुन, सन्तोष भन्दा ठूलो छ। प्रविण र अर्जुन मध्ये, प्रविण बढी ठूलो छ। इन्दिरा को तुलनामा सन्तोष बढी ठूलो छ। दिनेश र प्रविण मध्ये, दिनेश बढी ठूलो छ। यी सबैमा सबैभन्दा कम ठूलो को हो? उत्तर:",
+      "gold": "इन्दिरा",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "प्रविण र अर्जुन। प्रवि",
+      "finetuned_pred": "राजु",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "इन्दिरा को तुलनामा कान्छा बढी अग्लो छ। इन्दिरा, माया भन्दा अग्लो छ। माया र सपना मध्ये, माया बढी अग्लो छ। सपना र महेश मध्ये, सपना बढी अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
+      "gold": "कान्छा",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "यो एक सुन्दर र सुन्दर छ। यो",
+      "finetuned_pred": "राजु",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "कान्छा को उचाइ 194 सेन्टिमिटर छ। प्रविण को उचाइ 194 सेन्टिमिटर छ। के कान्छा र प्रविण को उचाइ बराबर छ? उत्तर:",
+      "gold": "हो",
+      "template_family": "pairwise_numeric",
+      "pretrained_pred": "    �",
+      "finetuned_pred": "हो",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "साइकल र पंखा मध्ये, साइकल बढी महँगो छ। बत्ती, चश्मा भन्दा महँगो छ। बत्ती को तुलनामा पंखा बढी महँगो छ। साइकल र चश्मा मध्ये को बढी महँगो छ? उत्तर:",
+      "gold": "साइकल",
+      "template_family": "chain_4hop",
+      "pretrained_pred": "यो एक राम्रो विकल्प हो। यो एक",
+      "finetuned_pred": "साइकल",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "प्रविण, विनोद भन्दा अग्लो छ। सन्तोष, प्रविण भन्दा अग्लो छ। यी सबैमा सबैभन्दा कम अग्लो को हो? उत्तर:",
+      "gold": "विनोद",
+      "template_family": "transitive_3",
+      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
+      "finetuned_pred": "उ",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "जुम्ला, पर्वत भन्दा टाढा छ। यी मध्ये सबैभन्दा टाढा को हो? उत्तर:",
+      "gold": "जुम्ला",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक सानो छ, तर यो एक",
+      "finetuned_pred": "जुम्ला",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "दिनेश को तौल 83 किलो छ। अनिता को तौल 88 किलो छ। सपना को तौल 40 किलो छ। प्रविण को तौल 52 किलो छ। दिनेश र सपना मा, कसको तौल बढी छ? उत्तर:",
+      "gold": "दिनेश",
+      "template_family": "numeric_multi",
+      "pretrained_pred": "कसको तौल बढी छ? उत्तर:",
+      "finetuned_pred": "विकास",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "कान्छा, माया भन्दा गह्रौं छ। अनिता को तुलनामा सन्तोष बढी गह्रौं छ। पार्वती र कान्छा मध्ये, पार्वती बढी गह्रौं छ। अनिता, पार्वती भन्दा गह्रौं छ। यी मध्ये सबैभन्दा कम गह्रौं को हो? उत्तर:",
+      "gold": "माया",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "पार्वती र कान्छा मध्ये",
+      "finetuned_pred": "गीता",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "लाहान को दूरी 1887 किलोमिटर छ। पर्वत को दूरी 1530 किलोमिटर छ। यी मध्ये कसको दूरी सबैभन्दा बढी छ? उत्तर:",
+      "gold": "लाहान",
+      "template_family": "pairwise_numeric",
+      "pretrained_pred": "    �",
+      "finetuned_pred": "कुर्सी",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "माया, दिनेश भन्दा अग्लो छ। दिनेश र सपना मध्ये, दिनेश बढी अग्लो छ। कान्छा को तुलनामा इन्दिरा बढी अग्लो छ। सपना, इन्दिरा भन्दा अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
+      "gold": "माया",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
+      "finetuned_pred": "राजु",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "पर्वत को तुलनामा बुटवल बढी टाढा छ। यी सबैमा सबैभन्दा कम टाढा को हो? उत्तर:",
+      "gold": "पर्वत",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक सानो छ, तर यो धेरै",
+      "finetuned_pred": "पर्वत",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "अनिता र सपना मध्ये, अनिता बढी ठूलो छ। अनिता को तुलनामा माया बढी ठूलो छ। माया को तुलनामा इन्दिरा बढी ठूलो छ। महेश र इन्दिरा मध्ये, महेश बढी ठूलो छ। यी सबैमा सबैभन्दा कम ठूलो को हो? उत्तर:",
+      "gold": "सपना",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "महेश र इन्दिरा बीचको",
+      "finetuned_pred": "विकास",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "विनोद, इन्दिरा भन्दा अग्लो छ। पार्वती, विनोद भन्दा अग्लो छ। यी मध्ये बीचमा को पर्छ? उत्तर:",
+      "gold": "विनोद",
+      "template_family": "transitive_3",
+      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
+      "finetuned_pred": "यी",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "इन्दिरा को तुलनामा दिनेश बढी गह्रौं छ। इन्दिरा र विनोद मध्ये, इन्दिरा बढी गह्रौं छ। तीन जनामध्ये बीचको को हो? उत्तर:",
+      "gold": "इन्दिरा",
+      "template_family": "transitive_3",
+      "pretrained_pred": "इन्दिरा र विनोदको बीच",
+      "finetuned_pred": "इनिरा",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "चश्मा को मूल्य 3586 रुपैयाँ छ। बत्ती को मूल्य 4648 रुपैयाँ छ। बाल्टी को मूल्य 758 रुपैयाँ छ। कलम को मूल्य 4304 रुपैयाँ छ। बाल्टी र कलम मध्ये कसको मूल्य बढी छ? उत्तर:",
+      "gold": "कलम",
+      "template_family": "numeric_multi",
+      "pretrained_pred": "कसको मूल्य बढी छ? उत्तर:",
+      "finetuned_pred": "चम्चा",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "महेश, पार्वती भन्दा ठूलो छ। यी सबैमा सबैभन्दा कम ठूलो को हो? उत्तर:",
+      "gold": "पार्वती",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक ठूलो छ। यो एक ठूलो",
+      "finetuned_pred": "पार्व",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "दिनेश को तुलनामा प्रविण बढी गह्रौं छ। प्रविण को तुलनामा महेश बढी गह्रौं छ। महेश को तुलनामा सन्तोष बढी गह्रौं छ। दिनेश र अनिता मध्ये, दिनेश बढी गह्रौं छ। महेश र दिनेश मा, को बढी गह्रौं छ? उत्तर:",
+      "gold": "महेश",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "दिनेश र दिनेश को गह्रौं छ",
+      "finetuned_pred": "महेश",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    }
+  ]
+}

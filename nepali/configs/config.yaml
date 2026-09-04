@@ -14,6 +14,14 @@
 # the measured binarized token count and the requested epoch count (see
 # scripts.train.pretrain.recommend_max_steps), not a fixed hyperparameter --
 # hardcoding it here would go stale the moment the corpus changes.
+#
+# The `finetune:` block (Phase 3) is loaded by get_finetune_config() into
+# scripts.train.finetune.FinetuneConfig. lr is a standard SFT scale-down
+# from train.lr (~1/7.5x) to avoid catastrophic forgetting of pretrained
+# language modeling ability; the rest are small-dataset-appropriate
+# defaults for a ~25M param model finetuned on a few thousand short
+# synthetic reasoning examples -- see report/phase3/report.tex's
+# Finetuning Methodology section for the measured wall-clock these produced.
 
 model:
   vocab_size: 8192
@@ -39,4 +47,19 @@ train:
   eval_every: 500
   eval_batches: 20
   checkpoint_every: 1000
+  seed: 1337
+
+finetune:
+  lr: 8.0e-5
+  min_lr: 8.0e-6
+  warmup_steps: 100
+  epochs: 5
+  batch_size: 32
+  max_len: 64
+  weight_decay: 0.05
+  betas: [0.9, 0.95]
+  grad_clip: 1.0
+  log_every: 20
+  eval_every_epoch: 1
+  checkpoint_every_epoch: 1
   seed: 1337
