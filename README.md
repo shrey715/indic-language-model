@@ -2,7 +2,7 @@
 
 # Indic Language Models
 
-Building independent decoder-only Transformer language models for Hindi and Nepali. Each language has a fully independent data pipeline, tokenizer, and (in Phase 2) model -- no shared data, vocabulary, or weights between the two.
+Two fully independent, from-scratch decoder-only Transformer language models -- Model H (Hindi, higher-resource) and Model L (Nepali, lower-resource) -- built across three phases: data pipeline + tokenizer (Phase 1), pretraining + evaluation (Phase 2), reasoning finetuning + attention analysis (Phase 3). No shared data, vocabulary, or weights between the two languages at any point; no pretrained models, no pretrained tokenizers, no HuggingFace `transformers` classes anywhere -- positional embeddings, multi-head attention, and causal masking are all student-implemented (`scripts/model/transformer.py`).
 
 ## Structure
 
@@ -10,26 +10,38 @@ Each of `hindi/` and `nepali/` mirrors the same layout:
 
 ```
 <lang>/
-├── data/                # raw + processed corpus (gitignored -- see Corpus below)
-├── tokenizer/models/    # all 5 swept BPE vocab sizes, trained from scratch, committed directly
-├── perplexity_filter/   # calibrated KenLM fluency filter used during cleaning (exported artifact only, see below)
-├── configs/, model/, train/, eval/  # Phase 2 (not yet started)
+├── configs/               # config.py + config.yaml -- architecture, training, and finetuning hyperparameters
+├── data/                  # raw + processed pretraining corpus (gitignored, symlink to ssd_scratch -- see Corpus below)
+├── tokenizer/models/      # all 5 swept BPE vocab sizes, trained from scratch, committed directly
+├── perplexity_filter/     # calibrated KenLM fluency filter used during cleaning (exported artifact only)
+├── reasoning/              # Phase 3: generate.py + data/ (synthetic reasoning dataset, gitignored -- see below)
+├── train/
+│   ├── pretrain.py, binarize.py, finetune.py
+│   ├── checkpoints{,_no_pos_emb,_finetune}/    # gitignored, symlinks to ssd_scratch
+│   └── logs{,_no_pos_emb,_finetune}/           # run.log + metrics.jsonl -- committed, the real reproducible artifacts
+└── eval/
+    ├── run_eval.py, run_attention_analysis.py, run_example_attention.py       # Phase 2
+    └── run_reasoning_eval.py, run_reasoning_attention_example.py              # Phase 3
 ```
 
 Shared code lives in `scripts/`:
-- `scripts/collection/` -- Sangraha download, Wikipedia extraction, news scraping, archive.org OCR collection.
-- `scripts/processing/` -- cleaning, dedup, perplexity filtering, tokenizer training, corpus verification, report figures.
-- `scripts/common/` -- shared utilities (repo-root resolution, etc.).
+- `scripts/collection/` -- Sangraha download, Wikipedia extraction, news scraping, archive.org OCR collection (Phase 1).
+- `scripts/processing/` -- cleaning, dedup, perplexity filtering, tokenizer training, corpus verification, report figures (Phase 1), plus `synthetic/` -- the Phase 3 synthetic reasoning-dataset generator (template families, per-language phrasebanks, leakage audit).
+- `scripts/model/` -- the from-scratch decoder-only Transformer (`transformer.py`), shared unchanged across all three phases.
+- `scripts/train/` -- the shared pretraining loop (`pretrain.py`, `dataset.py`) and reasoning-finetuning loop (`finetune.py`, `finetune_dataset.py`).
+- `scripts/eval/` -- PPL/BPB (`eval_lm.py`), generation quality (`eval_generation.py`), attention analysis (`attention_metrics.py`), reasoning exact-match (`eval_reasoning.py`), and cross-language comparisons (`resource_comparison.py`, `reasoning_comparison.py`).
+- `scripts/common/` -- shared utilities (repo-root resolution, checkpoint save/load).
+- `scripts/publish/` -- pushes data (`push_to_hf.py`) and checkpoints (`push_checkpoints_to_hf.py`) to the public HF repo.
 
 ## Reproducing the pipeline
 
 ```
 pipelines/phase1.sh
+pipelines/phase2.sh [--launch-training [EPOCHS] | --post-training]
+pipelines/phase3.sh [--launch-training [EPOCHS] | --post-training]
 ```
 
-Runs the pipeline end to end from already-collected raw data: cleaning/dedup/split → tokenizer sweep → perplexity-filter export → report figures, logging every step to `pipelines/logs/`. Data collection (scraping, downloading) isn't included -- it's already complete and scrapers stay off until explicitly resumed; see the script's own header comment before running it.
-
-`pipelines/logs/00_status_summary.log` (written by the script) tracks the two hard requirements after every run: **≥500M training tokens per language** and **≥20% manual-collection share**.
+Each script's default mode runs everything short of committing real GPU time (environment checks, unit tests, data prep, smoke tests) and prints the exact command to launch the real run -- training/finetuning is never triggered automatically. `--launch-training` starts the actual multi-GPU pretraining (Phase 2, hours) or single-GPU reasoning finetuning (Phase 3, minutes) detached; `--post-training` runs evaluation, attention analysis, and figure generation once a run is confirmed done. Every step logs to `pipelines/logs/`, and `pipelines/logs/00_status_summary*.log` tracks the pipeline's own health checks after each run.
 
 ## Tokenizer
 
@@ -38,16 +50,28 @@ Both languages' BPE tokenizers (SentencePiece, trained from scratch on this proj
 - [`hindi/tokenizer/models/`](hindi/tokenizer/models/)
 - [`nepali/tokenizer/models/`](nepali/tokenizer/models/)
 
-There's no separate "finalize" step picking one file out -- which size this project is actually using (currently 16,000 for both languages) is a documented constant in `scripts/processing/phase1_figs.py` (`CHOSEN_VOCAB_SIZE`), justified against the target model's parameter budget in `report/phase1/figures/tables.md`'s "Vocabulary Size Selection" section. Change the constant and re-run to reconsider -- every size is already trained, no retraining needed.
+There's no separate "finalize" step picking one file out -- the size this project actually uses (8,192 for both languages, `VOCAB_SIZE` in `<lang>/configs/config.py`) is justified against the target model's parameter budget in `report/phase1/figures/tables.md`'s "Vocabulary Size Selection" section. Change the constant and re-run to reconsider -- every size is already trained, no retraining needed.
 
-## Corpus + perplexity filter
+## Corpus, perplexity filter, and reasoning dataset
 
-The full raw and processed corpora (~35GB) are too large for git and live in a public Hugging Face repo instead. The perplexity filter's calibrated KenLM binary (~200MB/language, `scripts/processing/perplexity/export.py`'s output) also stays out of git for the same reason -- unlike the tokenizer, there's only one filter per language, no sweep to pick a small artifact from.
+The full raw and processed pretraining corpora (~35GB), the calibrated KenLM perplexity filter binaries (~200MB/language), and the Phase 3 synthetic reasoning datasets are all too large (or simply not appropriate) for git, and live in a public Hugging Face repo instead:
 
 **https://huggingface.co/shrey1211/lma-indic-models-shrey715**
 
 This repo is public and ungated -- open the link directly, no access request needed.
 
-## Report
+The reasoning dataset specifically is small (~12MB/language) but is a *generated* artifact, not source data -- `<lang>/reasoning/generate.py` reproduces it byte-identically from a fixed seed in well under a second, so it's gitignored and pushed to HF the same way as everything else here, rather than committed. Each language's own synthetic comparative/transitive-reasoning finetuning set is generated programmatically -- never downloaded, never machine-translated -- so ground truth is always structurally known: six attribute domains (age, height, weight, speed, price, distance) x six template families (pairwise, transitive-3, 4/5-hop chains, numeric-multi), ~18,000 examples/language, 70/15/15 split. Leakage is a hard, machine-verified gate, not a convention: disjoint entity-name pools per split, exact-prompt-string dedup across splits, and a full held-out relation *structure* (`chain_5hop`, never seen in train/val) for a genuine structural-generalization test -- see `scripts/processing/synthetic/check_no_leakage.py` and each language's `reasoning/data/generation_stats.json` (also on the HF repo) for the actual verified numbers, not an asserted claim.
 
-`report/phase1/figures/` (generated by `uv run scripts/processing/phase1_figs.py`, part of `pipelines/phase1.sh`) holds the tables and plots the Phase 1 write-up is built from: filter funnel, dedup outcomes, word-target/manual-floor status, and the tokenizer vocab sweep -- all computed live from real pipeline output, not asserted.
+## Models and checkpoints
+
+Decoder-only, Pre-LN Transformer, built entirely from raw PyTorch primitives (`nn.Linear`, `nn.Embedding`, `nn.LayerNorm`, `nn.Dropout` -- no `nn.Transformer*`, no `nn.MultiheadAttention`, no HuggingFace model classes) -- see `scripts/model/transformer.py`. 7 layers, `d_model=512`, 8 heads, ~26.5M parameters, identical architecture for both languages; only data, tokenizer, and resulting weights differ. A bonus ablation (learned positional embeddings removed) was run to completion for *both* languages, exceeding the assignment's one-language minimum.
+
+Pretrained, NoPE-ablation, and (Phase 3) reasoning-finetuned checkpoints all live on the HF repo above under `checkpoints/<lang>{,_no_pos_emb,_finetune}/latest.pt` (too large for GitHub -- no git-lfs in this project), with per-variant metrics and a loading snippet in that repo's own `checkpoints/README.md`.
+
+## Reports
+
+- [`report/phase1/report.tex`](report/phase1/report.tex) -- data pipeline, corpus stats, tokenizer sweep.
+- [`report/phase2/report.tex`](report/phase2/report.tex) -- pretraining results, generation quality, attention analysis, resource comparison, NoPE ablation.
+- `report/phase3/report.tex` -- reasoning finetuning results, pretrained-vs-finetuned attention comparison, final Model H vs Model L discussion (in progress).
+
+Every table/figure is generated live from real pipeline output (`scripts/processing/phase1_figs.py`, `phase2_figs.py`), never hand-asserted. Compile with `xelatex`/`lualatex`, not `pdflatex` -- the reports embed raw Devanagari text via a bundled Noto Sans Devanagari font.
