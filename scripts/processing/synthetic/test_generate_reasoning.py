@@ -36,6 +36,7 @@ from scripts.processing.synthetic.generate_reasoning import (
     derive_ground_truth,
     generate_dataset,
     partition_pool,
+    to_devanagari_digits,
 )
 
 PHRASEBANKS = [pb_hindi, pb_nepali]
@@ -89,6 +90,31 @@ def test_entity_pool_partition_is_disjoint(pb):
         assert not (val & test), f"{entity_kind}: val/test overlap"
         # every name in the original pool is accounted for exactly once
         assert len(train) + len(val) + len(test) == len(train | val | test)
+
+
+def test_to_devanagari_digits():
+    assert to_devanagari_digits(0) == "०"
+    assert to_devanagari_digits(7) == "७"
+    assert to_devanagari_digits(1887) == "१८८७"
+    assert to_devanagari_digits(1530) == "१५३०"
+
+
+@pytest.mark.parametrize("pb", PHRASEBANKS, ids=["hindi", "nepali"])
+def test_numeric_prompts_use_devanagari_not_arabic_digits(pb):
+    """Numeric statement text must render values in Devanagari numerals --
+    the pretraining corpus's actual convention (confirmed by inspecting the
+    trained tokenizer vocab: real merged BPE tokens exist for Devanagari
+    digit sequences, none for Arabic ones) -- not Arabic numerals, which
+    would hand the model tokens it never saw during pretraining."""
+    splits = generate_dataset(pb, seed=41, target_size=SMALL_TARGET_SIZE)
+    checked = 0
+    for examples in splits.values():
+        for ex in examples:
+            if ex.values is None:
+                continue
+            assert not any(c in "0123456789" for c in ex.prompt), f"{ex.id}: prompt contains an Arabic digit: {ex.prompt!r}"
+            checked += 1
+    assert checked > 0
 
 
 def test_partition_pool_is_deterministic():

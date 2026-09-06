@@ -185,6 +185,30 @@ class LeakageReport:
         return self.entity_partition_ok and self.exact_prompt_dedup_ok and self.structural_holdout_ok
 
 
+_DEVANAGARI_DIGITS = "०१२३४५६७८९"
+
+
+def to_devanagari_digits(value: int) -> str:
+    """
+    Purpose: Render an integer using Devanagari numerals rather than Arabic
+        ones -- both languages' tokenizers learned real multi-digit BPE
+        merges for Devanagari digit sequences (e.g. year fragments like
+        "२०२१") from the actual pretraining corpus, but zero merges for
+        Arabic digits (confirmed by inspecting the trained vocab files: the
+        corpus overwhelmingly writes numbers in Devanagari numerals, not
+        Arabic ones). Rendering finetuning-time numbers in Arabic numerals
+        would hand the model token sequences it never saw during
+        pretraining (falling back to raw single-byte tokens per digit)
+        instead of the merged, pretraining-frequent tokens it already has
+        some learned representation for -- a real train/finetune
+        distribution mismatch, not just a stylistic choice.
+    Parameters:
+        value: A non-negative integer.
+    Return: The value's digits as Devanagari numeral characters (e.g. 1887 -> "१८८७").
+    """
+    return "".join(_DEVANAGARI_DIGITS[int(d)] for d in str(value))
+
+
 def partition_pool(names: list[str], seed: int, train_frac: float = 0.6, val_frac: float = 0.2) -> dict[str, list[str]]:
     """
     Purpose: Split one entity-name pool into disjoint train/val/test subsets

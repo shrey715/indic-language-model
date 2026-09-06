@@ -12,14 +12,14 @@
     "n_examples": 4500
   },
   "finetuned": {
-    "exact_match": 0.33355555555555555,
+    "exact_match": 0.36,
     "per_family": {
-      "pairwise_symbolic": 0.6149532710280374,
-      "chain_5hop": 0.2727777777777778,
-      "pairwise_numeric": 0.11406844106463879,
-      "chain_4hop": 0.48035714285714287,
+      "pairwise_symbolic": 0.6616822429906543,
+      "chain_5hop": 0.31833333333333336,
+      "pairwise_numeric": 0.1311787072243346,
+      "chain_4hop": 0.4660714285714286,
       "transitive_3": 0.48109965635738833,
-      "numeric_multi": 0.1448692152917505
+      "numeric_multi": 0.16700201207243462
     },
     "n_examples": 4500
   },
@@ -38,16 +38,16 @@
       "gold": "लैंप",
       "template_family": "pairwise_symbolic",
       "pretrained_pred": "\"मैंने अपने घर में एक छोटा",
-      "finetuned_pred": "मोबाइल",
+      "finetuned_pred": "लैंप",
       "correct_pretrained": false,
-      "correct_finetuned": false
+      "correct_finetuned": true
     },
     {
       "prompt": "पूजा, रोहन से लंबा है। अजय की तुलना में रोहन ज़्यादा लंबा है। विनोद, पूजा से लंबा है। श्याम की तुलना में अजय ज़्यादा लंबा है। इन सबमें सबसे लंबा कौन है? उत्तर:",
       "gold": "विनोद",
       "template_family": "chain_5hop",
       "pretrained_pred": "\"मैंने कभी कभी कभी रोहन",
-      "finetuned_pred": "अभिषेक",
+      "finetuned_pred": "आरती",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -70,10 +70,10 @@
       "correct_finetuned": false
     },
     {
-      "prompt": "नरेश की लंबाई 194 सेंटीमीटर है। दीपक की लंबाई 194 सेंटीमीटर है। क्या नरेश और दीपक की लंबाई बराबर है? उत्तर:",
+      "prompt": "नरेश की लंबाई १९४ सेंटीमीटर है। दीपक की लंबाई १९४ सेंटीमीटर है। क्या नरेश और दीपक की लंबाई बराबर है? उत्तर:",
       "gold": "हाँ",
       "template_family": "pairwise_numeric",
-      "pretrained_pred": "यह एक छोटा सा गांव है। यह",
+      "pretrained_pred": "यह एक छोटा सा क्षेत्र है। यह",
       "finetuned_pred": "हाँ",
       "correct_pretrained": false,
       "correct_finetuned": true
@@ -106,10 +106,10 @@
       "correct_finetuned": false
     },
     {
-      "prompt": "रमेश की वज़न 83 किलो है। प्रवीण की वज़न 88 किलो है। अजय की वज़न 40 किलो है। दीपक की वज़न 52 किलो है। रमेश और अजय में, किसकी वज़न ज़्यादा है? उत्तर:",
+      "prompt": "रमेश की वज़न ८३ किलो है। प्रवीण की वज़न ८८ किलो है। अजय की वज़न ४० किलो है। दीपक की वज़न ५२ किलो है। रमेश और अजय में, किसकी वज़न ज़्यादा है? उत्तर:",
       "gold": "रमेश",
       "template_family": "numeric_multi",
-      "pretrained_pred": "",
+      "pretrained_pred": "अजय की वज़न ४० किलो है।",
       "finetuned_pred": "दिनेश",
       "correct_pretrained": false,
       "correct_finetuned": false
@@ -119,16 +119,16 @@
       "gold": "कविता",
       "template_family": "chain_5hop",
       "pretrained_pred": "\"मैंने अपने पिता को खो दिया",
-      "finetuned_pred": "गीता",
+      "finetuned_pred": "कविता",
       "correct_pretrained": false,
-      "correct_finetuned": false
+      "correct_finetuned": true
     },
     {
-      "prompt": "कोलकाता की दूरी 1887 किलोमीटर है। इंदौर की दूरी 1530 किलोमीटर है। इनमें से किसकी दूरी सबसे ज़्यादा है? उत्तर:",
+      "prompt": "कोलकाता की दूरी १८८७ किलोमीटर है। इंदौर की दूरी १५३० किलोमीटर है। इनमें से किसकी दूरी सबसे ज़्यादा है? उत्तर:",
       "gold": "कोलकाता",
       "template_family": "pairwise_numeric",
-      "pretrained_pred": "- इंदौर की दूरी   ",
-      "finetuned_pred": "कानपुर",
+      "pretrained_pred": "भारत के सबसे बड़े शहर इंदौर में स्थित",
+      "finetuned_pred": "नागपुर",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -146,7 +146,7 @@
       "gold": "इंदौर",
       "template_family": "pairwise_symbolic",
       "pretrained_pred": "उत्तरः व्याख्या : वाराणसी में गंगा",
-      "finetuned_pred": "संदीप",
+      "finetuned_pred": "नागपुर",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -155,7 +155,7 @@
       "gold": "अजय",
       "template_family": "chain_5hop",
       "pretrained_pred": "कविता की तुलना में कम है। कविता",
-      "finetuned_pred": "यश",
+      "finetuned_pred": "अभिषेक",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -164,9 +164,9 @@
       "gold": "रोहन",
       "template_family": "transitive_3",
       "pretrained_pred": "ज्योति, रोहन से लंबा है।",
-      "finetuned_pred": "रोहन",
+      "finetuned_pred": "ज्योति",
       "correct_pretrained": false,
-      "correct_finetuned": true
+      "correct_finetuned": false
     },
     {
       "prompt": "पूजा की तुलना में रमेश ज़्यादा भारी है। पूजा और रोहन में, पूजा ज़्यादा भारी है। तीनों में बीच वाला कौन है? उत्तर:",
@@ -178,11 +178,11 @@
       "correct_finetuned": true
     },
     {
-      "prompt": "थैला की कीमत 3586 रुपये है। लैंप की कीमत 4648 रुपये है। पंखा की कीमत 758 रुपये है। आम की कीमत 4304 रुपये है। पंखा और आम में से किसकी कीमत ज़्यादा है? उत्तर:",
+      "prompt": "थैला की कीमत ३५८६ रुपये है। लैंप की कीमत ४६४८ रुपये है। पंखा की कीमत ७५८ रुपये है। आम की कीमत ४३०४ रुपये है। पंखा और आम में से किसकी कीमत ज़्यादा है? उत्तर:",
       "gold": "आम",
       "template_family": "numeric_multi",
-      "pretrained_pred": "व्याख्या : पंखा की कीमत ",
-      "finetuned_pred": "प्रिया",
+      "pretrained_pred": "भारत में सबसे महंगी और महंगी",
+      "finetuned_pred": "केला",
       "correct_pretrained": false,
       "correct_finetuned": false
     },

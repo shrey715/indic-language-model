@@ -32,7 +32,7 @@ sys.path.insert(0, str(_repo_root))
 
 import random
 
-from scripts.processing.synthetic.generate_reasoning import DomainWords, partition_pool
+from scripts.processing.synthetic.generate_reasoning import DomainWords, partition_pool, to_devanagari_digits
 
 LANG_PREFIX = "ne"
 TIE_WORD = "हो"
@@ -152,7 +152,7 @@ def render_ordering_prompt(domain: str, entities: list[str], question_kind: str,
 
 # --- Numeric (explicit values, possible ties) rendering --------------------
 
-_NUMERIC_STATEMENT_TEMPLATE = lambda name, noun, value, unit: f"{name} को {noun} {value} {unit} छ।"
+_NUMERIC_STATEMENT_TEMPLATE = lambda name, noun, value, unit: f"{name} को {noun} {to_devanagari_digits(value)} {unit} छ।"
 
 _NUMERIC_MAX_QUESTION_TEMPLATES = [
     lambda noun: f"यी मध्ये कसको {noun} सबैभन्दा बढी छ?",

@@ -12,13 +12,13 @@
     "n_examples": 4500
   },
   "finetuned": {
-    "exact_match": 0.20777777777777778,
+    "exact_match": 0.188,
     "per_family": {
-      "pairwise_symbolic": 0.5046728971962616,
-      "chain_5hop": 0.14222222222222222,
-      "pairwise_numeric": 0.11406844106463879,
-      "chain_4hop": 0.30357142857142855,
-      "transitive_3": 0.19415807560137457,
+      "pairwise_symbolic": 0.525233644859813,
+      "chain_5hop": 0.11444444444444445,
+      "pairwise_numeric": 0.12357414448669202,
+      "chain_4hop": 0.28035714285714286,
+      "transitive_3": 0.12199312714776632,
       "numeric_multi": 0.13279678068410464
     },
     "n_examples": 4500
@@ -38,7 +38,7 @@
       "gold": "बत्ती",
       "template_family": "pairwise_symbolic",
       "pretrained_pred": "यो एक राम्रो विकल्प हो कि तपाईंको",
-      "finetuned_pred": "बोतल",
+      "finetuned_pred": "चम्चा",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -47,7 +47,7 @@
       "gold": "अर्जुन",
       "template_family": "chain_5hop",
       "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
-      "finetuned_pred": "टेबल",
+      "finetuned_pred": "नबिन",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -56,7 +56,7 @@
       "gold": "इन्दिरा",
       "template_family": "chain_5hop",
       "pretrained_pred": "प्रविण र अर्जुन। प्रवि",
-      "finetuned_pred": "राजु",
+      "finetuned_pred": "संखुवासभा",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -65,15 +65,15 @@
       "gold": "कान्छा",
       "template_family": "chain_5hop",
       "pretrained_pred": "यो एक सुन्दर र सुन्दर छ। यो",
-      "finetuned_pred": "राजु",
+      "finetuned_pred": "नबिन",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
     {
-      "prompt": "कान्छा को उचाइ 194 सेन्टिमिटर छ। प्रविण को उचाइ 194 सेन्टिमिटर छ। के कान्छा र प्रविण को उचाइ बराबर छ? उत्तर:",
+      "prompt": "कान्छा को उचाइ १९४ सेन्टिमिटर छ। प्रविण को उचाइ १९४ सेन्टिमिटर छ। के कान्छा र प्रविण को उचाइ बराबर छ? उत्तर:",
       "gold": "हो",
       "template_family": "pairwise_numeric",
-      "pretrained_pred": "    �",
+      "pretrained_pred": "- को उचाइ १९४ सेन्टि",
       "finetuned_pred": "हो",
       "correct_pretrained": false,
       "correct_finetuned": true
@@ -92,25 +92,25 @@
       "gold": "विनोद",
       "template_family": "transitive_3",
       "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
-      "finetuned_pred": "उ",
+      "finetuned_pred": "विनोद",
       "correct_pretrained": false,
-      "correct_finetuned": false
+      "correct_finetuned": true
     },
     {
       "prompt": "जुम्ला, पर्वत भन्दा टाढा छ। यी मध्ये सबैभन्दा टाढा को हो? उत्तर:",
       "gold": "जुम्ला",
       "template_family": "pairwise_symbolic",
       "pretrained_pred": "यो एक सानो छ, तर यो एक",
-      "finetuned_pred": "जुम्ला",
+      "finetuned_pred": "सुर्खेत",
       "correct_pretrained": false,
-      "correct_finetuned": true
+      "correct_finetuned": false
     },
     {
-      "prompt": "दिनेश को तौल 83 किलो छ। अनिता को तौल 88 किलो छ। सपना को तौल 40 किलो छ। प्रविण को तौल 52 किलो छ। दिनेश र सपना मा, कसको तौल बढी छ? उत्तर:",
+      "prompt": "दिनेश को तौल ८३ किलो छ। अनिता को तौल ८८ किलो छ। सपना को तौल ४० किलो छ। प्रविण को तौल ५२ किलो छ। दिनेश र सपना मा, कसको तौल बढी छ? उत्तर:",
       "gold": "दिनेश",
       "template_family": "numeric_multi",
-      "pretrained_pred": "कसको तौल बढी छ? उत्तर:",
-      "finetuned_pred": "विकास",
+      "pretrained_pred": "यो एक सानो छ। यो एक सानो",
+      "finetuned_pred": "संखुवासभा",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -119,16 +119,16 @@
       "gold": "माया",
       "template_family": "chain_5hop",
       "pretrained_pred": "पार्वती र कान्छा मध्ये",
-      "finetuned_pred": "गीता",
+      "finetuned_pred": "तानसेन",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
     {
-      "prompt": "लाहान को दूरी 1887 किलोमिटर छ। पर्वत को दूरी 1530 किलोमिटर छ। यी मध्ये कसको दूरी सबैभन्दा बढी छ? उत्तर:",
+      "prompt": "लाहान को दूरी १८८७ किलोमिटर छ। पर्वत को दूरी १५३० किलोमिटर छ। यी मध्ये कसको दूरी सबैभन्दा बढी छ? उत्तर:",
       "gold": "लाहान",
       "template_family": "pairwise_numeric",
-      "pretrained_pred": "    �",
-      "finetuned_pred": "कुर्सी",
+      "pretrained_pred": "उत्तर: उत्तर: उत्तर: उत्तर:",
+      "finetuned_pred": "ताहान",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -155,7 +155,7 @@
       "gold": "सपना",
       "template_family": "chain_5hop",
       "pretrained_pred": "महेश र इन्दिरा बीचको",
-      "finetuned_pred": "विकास",
+      "finetuned_pred": "संखुवासभा",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
@@ -173,15 +173,15 @@
       "gold": "इन्दिरा",
       "template_family": "transitive_3",
       "pretrained_pred": "इन्दिरा र विनोदको बीच",
-      "finetuned_pred": "इनिरा",
+      "finetuned_pred": "इरा",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
     {
-      "prompt": "चश्मा को मूल्य 3586 रुपैयाँ छ। बत्ती को मूल्य 4648 रुपैयाँ छ। बाल्टी को मूल्य 758 रुपैयाँ छ। कलम को मूल्य 4304 रुपैयाँ छ। बाल्टी र कलम मध्ये कसको मूल्य बढी छ? उत्तर:",
+      "prompt": "चश्मा को मूल्य ३५८६ रुपैयाँ छ। बत्ती को मूल्य ४६४८ रुपैयाँ छ। बाल्टी को मूल्य ७५८ रुपैयाँ छ। कलम को मूल्य ४३०४ रुपैयाँ छ। बाल्टी र कलम मध्ये कसको मूल्य बढी छ? उत्तर:",
       "gold": "कलम",
       "template_family": "numeric_multi",
-      "pretrained_pred": "कसको मूल्य बढी छ? उत्तर:",
+      "pretrained_pred": "बाल्टी को मूल्य ४०८५",
       "finetuned_pred": "चम्चा",
       "correct_pretrained": false,
       "correct_finetuned": false
@@ -191,7 +191,7 @@
       "gold": "पार्वती",
       "template_family": "pairwise_symbolic",
       "pretrained_pred": "यो एक ठूलो छ। यो एक ठूलो",
-      "finetuned_pred": "पार्व",
+      "finetuned_pred": "पार्वत",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
