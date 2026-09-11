@@ -29,9 +29,10 @@ import json
 import sentencepiece as spm
 
 from hindi.configs.config import LANG, get_model_config, get_paths
+import scripts.processing.synthetic.phrasebank_hindi as pb
 from scripts.common.checkpoint import load_checkpoint, peek_checkpoint_config
 from scripts.common.paths import get_repo_root
-from scripts.eval.eval_reasoning import build_paired_qualitative, load_reasoning_examples, predict_all, score_predictions
+from scripts.eval.eval_reasoning import build_paired_qualitative, load_reasoning_examples, predict_all, predict_all_restricted, score_predictions
 from scripts.model.transformer import MonolingualDecoderLM
 
 
@@ -62,19 +63,25 @@ def main() -> None:
     pretrained_model = _load_model(pretrained_checkpoint, args.device)
     pretrained_preds = predict_all(pretrained_model, tokenizer, examples, args.device)
     pretrained_result = score_predictions(examples, pretrained_preds)
+    pretrained_preds_restricted = predict_all_restricted(pretrained_model, tokenizer, examples, args.device, pb.TIE_WORD)
+    pretrained_result_restricted = score_predictions(examples, pretrained_preds_restricted)
     del pretrained_model
-    print(f"[{LANG.upper()}] pretrained exact_match={pretrained_result.exact_match:.3f} per_family={pretrained_result.per_family}")
+    print(f"[{LANG.upper()}] pretrained exact_match={pretrained_result.exact_match:.3f} restricted={pretrained_result_restricted.exact_match:.3f} per_family={pretrained_result.per_family}")
 
     finetuned_model = _load_model(finetuned_checkpoint, args.device)
     finetuned_preds = predict_all(finetuned_model, tokenizer, examples, args.device)
     finetuned_result = score_predictions(examples, finetuned_preds)
-    print(f"[{LANG.upper()}] finetuned  exact_match={finetuned_result.exact_match:.3f} per_family={finetuned_result.per_family}")
+    finetuned_preds_restricted = predict_all_restricted(finetuned_model, tokenizer, examples, args.device, pb.TIE_WORD)
+    finetuned_result_restricted = score_predictions(examples, finetuned_preds_restricted)
+    print(f"[{LANG.upper()}] finetuned  exact_match={finetuned_result.exact_match:.3f} restricted={finetuned_result_restricted.exact_match:.3f} per_family={finetuned_result.per_family}")
 
     qualitative = build_paired_qualitative(examples, pretrained_preds, finetuned_preds)
 
     results = {
         "pretrained": {"exact_match": pretrained_result.exact_match, "per_family": pretrained_result.per_family, "n_examples": pretrained_result.n_examples},
         "finetuned": {"exact_match": finetuned_result.exact_match, "per_family": finetuned_result.per_family, "n_examples": finetuned_result.n_examples},
+        "pretrained_restricted": {"exact_match": pretrained_result_restricted.exact_match, "per_family": pretrained_result_restricted.per_family, "n_examples": pretrained_result_restricted.n_examples},
+        "finetuned_restricted": {"exact_match": finetuned_result_restricted.exact_match, "per_family": finetuned_result_restricted.per_family, "n_examples": finetuned_result_restricted.n_examples},
         "qualitative_examples": qualitative,
     }
 

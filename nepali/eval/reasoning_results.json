@@ -1,208 +1,232 @@
 {
   "pretrained": {
-    "exact_match": 0.0,
+    "exact_match": 0.0008888888888888889,
     "per_family": {
-      "pairwise_symbolic": 0.0,
-      "chain_5hop": 0.0,
-      "pairwise_numeric": 0.0,
+      "transitive_3": 0.0017543859649122807,
+      "numeric_multi": 0.0,
       "chain_4hop": 0.0,
-      "transitive_3": 0.0,
-      "numeric_multi": 0.0
+      "pairwise_symbolic": 0.0019646365422396855,
+      "chain_5hop": 0.0005555555555555556,
+      "pairwise_numeric": 0.0018552875695732839
     },
     "n_examples": 4500
   },
   "finetuned": {
-    "exact_match": 0.188,
+    "exact_match": 0.32711111111111113,
     "per_family": {
-      "pairwise_symbolic": 0.525233644859813,
-      "chain_5hop": 0.11444444444444445,
-      "pairwise_numeric": 0.12357414448669202,
-      "chain_4hop": 0.28035714285714286,
-      "transitive_3": 0.12199312714776632,
-      "numeric_multi": 0.13279678068410464
+      "transitive_3": 0.2596491228070175,
+      "numeric_multi": 0.26752767527675275,
+      "chain_4hop": 0.44814814814814813,
+      "pairwise_symbolic": 0.2200392927308448,
+      "chain_5hop": 0.36777777777777776,
+      "pairwise_numeric": 0.30241187384044527
+    },
+    "n_examples": 4500
+  },
+  "pretrained_restricted": {
+    "exact_match": 0.30044444444444446,
+    "per_family": {
+      "transitive_3": 0.3263157894736842,
+      "numeric_multi": 0.2859778597785978,
+      "chain_4hop": 0.2518518518518518,
+      "pairwise_symbolic": 0.48722986247544203,
+      "chain_5hop": 0.20944444444444443,
+      "pairwise_numeric": 0.46382189239332094
+    },
+    "n_examples": 4500
+  },
+  "finetuned_restricted": {
+    "exact_match": 0.528,
+    "per_family": {
+      "transitive_3": 0.48596491228070177,
+      "numeric_multi": 0.4132841328413284,
+      "chain_4hop": 0.6333333333333333,
+      "pairwise_symbolic": 0.518664047151277,
+      "chain_5hop": 0.5311111111111111,
+      "pairwise_numeric": 0.5807050092764379
     },
     "n_examples": 4500
   },
   "qualitative_examples": [
     {
-      "prompt": "अर्जुन र प्रविण मध्ये, अर्जुन बढी छिटो छ। यी सबैमा सबैभन्दा कम छिटो को हो? उत्तर:",
-      "gold": "प्रविण",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "यो एक राम्रो छ कि तपाईंले आफ्नो",
-      "finetuned_pred": "प्रविण",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "बत्ती र चश्मा मध्ये, बत्ती बढी महँगो छ। यी सबैमा सबैभन्दा महँगो को हो? उत्तर:",
-      "gold": "बत्ती",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "यो एक राम्रो विकल्प हो कि तपाईंको",
-      "finetuned_pred": "चम्चा",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "इन्दिरा, विनोद भन्दा अग्लो छ। सपना को तुलनामा विनोद बढी अग्लो छ। अर्जुन, इन्दिरा भन्दा अग्लो छ। महेश को तुलनामा सपना बढी अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
-      "gold": "अर्जुन",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
-      "finetuned_pred": "नबिन",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "अर्जुन, सन्तोष भन्दा ठूलो छ। प्रविण र अर्जुन मध्ये, प्रविण बढी ठूलो छ। इन्दिरा को तुलनामा सन्तोष बढी ठूलो छ। दिनेश र प्रविण मध्ये, दिनेश बढी ठूलो छ। यी सबैमा सबैभन्दा कम ठूलो को हो? उत्तर:",
-      "gold": "इन्दिरा",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "प्रविण र अर्जुन। प्रवि",
-      "finetuned_pred": "संखुवासभा",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "इन्दिरा को तुलनामा कान्छा बढी अग्लो छ। इन्दिरा, माया भन्दा अग्लो छ। माया र सपना मध्ये, माया बढी अग्लो छ। सपना र महेश मध्ये, सपना बढी अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
-      "gold": "कान्छा",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "यो एक सुन्दर र सुन्दर छ। यो",
-      "finetuned_pred": "नबिन",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "कान्छा को उचाइ १९४ सेन्टिमिटर छ। प्रविण को उचाइ १९४ सेन्टिमिटर छ। के कान्छा र प्रविण को उचाइ बराबर छ? उत्तर:",
-      "gold": "हो",
-      "template_family": "pairwise_numeric",
-      "pretrained_pred": "- को उचाइ १९४ सेन्टि",
-      "finetuned_pred": "हो",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "साइकल र पंखा मध्ये, साइकल बढी महँगो छ। बत्ती, चश्मा भन्दा महँगो छ। बत्ती को तुलनामा पंखा बढी महँगो छ। साइकल र चश्मा मध्ये को बढी महँगो छ? उत्तर:",
-      "gold": "साइकल",
-      "template_family": "chain_4hop",
-      "pretrained_pred": "यो एक राम्रो विकल्प हो। यो एक",
-      "finetuned_pred": "साइकल",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "प्रविण, विनोद भन्दा अग्लो छ। सन्तोष, प्रविण भन्दा अग्लो छ। यी सबैमा सबैभन्दा कम अग्लो को हो? उत्तर:",
-      "gold": "विनोद",
+      "prompt": "यज्ञ को तुलनामा सरस्वती कम अग्लो छ। जितेन्द्र भन्दा सरस्वती बढी नै अग्लो छ। तीन जनामध्ये बीचको को हो? उत्तर:",
+      "gold": "सरस्वती",
       "template_family": "transitive_3",
-      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
-      "finetuned_pred": "विनोद",
+      "pretrained_pred": "सरस्वती कम अग्लो छ। सरस्वती कम",
+      "finetuned_pred": "यज्ञ",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "सिन्धुपाल्चोक को दूरी १४२ किलोमिटर छ। तानसेन को दूरी ७०० किलोमिटर बराबर छ। दाङ को दूरी ६६२ किलोमिटर बराबर छ। सुर्खेत को दूरी १६३७ किलोमिटर छ। सुर्खेत र सिन्धुपाल्चोक मध्ये कसको दूरी बढी छ? उत्तर:",
+      "gold": "सुर्खेत",
+      "template_family": "numeric_multi",
+      "pretrained_pred": "सुर्खेतको दूरी १४२ किलोमिटर छ।",
+      "finetuned_pred": "रामेछाप",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "हनुमान, विनोद भन्दा कम ठूलो छ। उदय को तुलनामा विनोद कम ठूलो छ। उदय, सुनिता भन्दा कम ठूलो छ। यी सबैमा सबैभन्दा ठूलो को हो? उत्तर:",
+      "gold": "सुनिता",
+      "template_family": "chain_4hop",
+      "pretrained_pred": "यो एक ठूलो छ। यो एक ठूलो",
+      "finetuned_pred": "विश्व समुदाय",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "सुदन, विनोद भन्दा गह्रौं छ। अनूप को तुलनामा विनोद बढी गह्रौं छ। सबैभन्दा कम गह्रौं को हो? उत्तर:",
+      "gold": "अनूप",
+      "template_family": "transitive_3",
+      "pretrained_pred": "यो एक गह्रौं छ। यो",
+      "finetuned_pred": "सुदद",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "यज्ञ र अनिल मध्ये, यज्ञ बढी गह्रौं छ। यी मध्ये सबैभन्दा कम गह्रौं को हो? उत्तर:",
+      "gold": "अनिल",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक गह्रौं छ। यो",
+      "finetuned_pred": "यज्ञ",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "बागलुङ को तुलनामा सिन्धुपाल्चोक बढी टाढा छ। बागलुङ को तुलनामा तानसेन कम टाढा छ। काभ्रे को तुलनामा इलाम कम टाढा छ। इलाम, सिन्धुपाल्चोक भन्दा टाढा छ। काभ्रे र सिन्धुपाल्चोक मा, को बढी टाढा छ? उत्तर:",
+      "gold": "काभ्रे",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "को क्षेत्र मा, यो क्षेत्र को क्षेत्र",
+      "finetuned_pred": "काभ्रे",
       "correct_pretrained": false,
       "correct_finetuned": true
     },
     {
-      "prompt": "जुम्ला, पर्वत भन्दा टाढा छ। यी मध्ये सबैभन्दा टाढा को हो? उत्तर:",
-      "gold": "जुम्ला",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "यो एक सानो छ, तर यो एक",
-      "finetuned_pred": "सुर्खेत",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "दिनेश को तौल ८३ किलो छ। अनिता को तौल ८८ किलो छ। सपना को तौल ४० किलो छ। प्रविण को तौल ५२ किलो छ। दिनेश र सपना मा, कसको तौल बढी छ? उत्तर:",
-      "gold": "दिनेश",
-      "template_family": "numeric_multi",
-      "pretrained_pred": "यो एक सानो छ। यो एक सानो",
-      "finetuned_pred": "संखुवासभा",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "कान्छा, माया भन्दा गह्रौं छ। अनिता को तुलनामा सन्तोष बढी गह्रौं छ। पार्वती र कान्छा मध्ये, पार्वती बढी गह्रौं छ। अनिता, पार्वती भन्दा गह्रौं छ। यी मध्ये सबैभन्दा कम गह्रौं को हो? उत्तर:",
-      "gold": "माया",
+      "prompt": "निर्मल, केशव भन्दा गह्रौं छ। दीपा को तुलनामा सरस्वती कम गह्रौं छ। निर्मल को तुलनामा दिपक बढी गह्रौं छ। सरस्वती र दिपक मध्ये, सरस्वती बढी गह्रौं छ। यी दुई मध्ये -- सरस्वती वा केशव -- को बढी गह्रौं छ? उत्तर:",
+      "gold": "सरस्वती",
       "template_family": "chain_5hop",
-      "pretrained_pred": "पार्वती र कान्छा मध्ये",
+      "pretrained_pred": "सरस्वती र दीपक मध्ये एक - सरस्वती र",
+      "finetuned_pred": "सरस्वती",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "रसुवा को तुलनामा सिन्धुपाल्चोक कम टाढा छ। सिन्धुपाल्चोक को तुलनामा भरतपुर कम टाढा छ। भरतपुर को तुलनामा जनकपुर कम टाढा छ। रसुवा को तुलनामा दाङ बढी टाढा छ। यी मध्ये सबैभन्दा टाढा को हो? उत्तर:",
+      "gold": "दाङ",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "को एक क्षेत्र मा, यो क्षेत्र को",
+      "finetuned_pred": "चितवन",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "जितेन्द्र को तुलनामा सरस्वती कम छिटो छ। सरस्वती र सुशीला मध्ये, सरस्वती बढी छिटो छ। हरि को तुलनामा दिपक कम छिटो छ। हरि को तुलनामा सुशीला बढी छिटो छ। यी दुई मध्ये -- सरस्वती वा दिपक -- को बढी छिटो छ? उत्तर:",
+      "gold": "सरस्वती",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "सरस्वती कम छिटो छ। सरस्वती कम छिटो",
+      "finetuned_pred": "कप",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "इलाम को तुलनामा संखुवासभा कम टाढा छ। इलाम भन्दा सुर्खेत बढी नै टाढा छ। सुर्खेत भन्दा जनकपुर बढी नै टाढा छ। यी दुई मध्ये -- जनकपुर वा संखुवासभा -- को बढी टाढा छ? उत्तर:",
+      "gold": "जनकपुर",
+      "template_family": "chain_4hop",
+      "pretrained_pred": "उत्तर: उत्तर: उत्तर: उत्तर:",
+      "finetuned_pred": "विराटनगर",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "शंकर को तौल ६९ किलो छ। उदय को तौल ४८ किलो बराबर छ। जितेन्द्र को तौल ४७ किलो बराबर छ। चन्द्र को तौल ९९ किलो छ। कसको तौल कम छ? उत्तर:",
+      "gold": "जितेन्द्र",
+      "template_family": "numeric_multi",
+      "pretrained_pred": "चन्द्र को तौल ४८ किलो छ। चन्द्र",
+      "finetuned_pred": "विजयेन्द्र",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "सुनिल भन्दा चन्द्र बढी नै छिटो छ। वसन्ती र चन्द्र मध्ये, वसन्ती बढी छिटो छ। वसन्ती, इन्दिरा भन्दा कम छिटो छ। सेती, सुनिल भन्दा कम छिटो छ। वसन्ती र सेती मा, को बढी छिटो छ? उत्तर:",
+      "gold": "वसन्ती",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "वसन्ती र चन्द्रमामा धेरै",
+      "finetuned_pred": "वसन्ती",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "प्रेम, दीपा भन्दा अग्लो छ। सुदन, दीपा भन्दा कम अग्लो छ। पुष्पा को तुलनामा सुदन बढी अग्लो छ। ज्योति, पुष्पा भन्दा कम अग्लो छ। यी सबैमा सबैभन्दा बढी अग्लो को हो? उत्तर:",
+      "gold": "प्रेम",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
+      "finetuned_pred": "तुलसी",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "इलाम, भरतपुर भन्दा टाढा छ। भरतपुर, धरान भन्दा टाढा छ। रसुवा भन्दा सुर्खेत बढी नै टाढा छ। सुर्खेत भन्दा धरान बढी नै टाढा छ। इलाम र सुर्खेत मध्ये को बढी टाढा छ? उत्तर:",
+      "gold": "इलाम",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "पश्चिममा सबैभन्दा टाढा छ। उत्तर:",
+      "finetuned_pred": "धनकुटा",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "चंगा र सिँढी मध्ये, चंगा बढी महँगो छ। बोतल भन्दा मोजा बढी नै महँगो छ। पन्जा को तुलनामा बोतल बढी महँगो छ। पन्जा को तुलनामा चंगा कम महँगो छ। यी सबैमा सबैभन्दा महँगो को हो? उत्तर:",
+      "gold": "मोजा",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "चंगाको मूल्य धेरै महँगो छ",
+      "finetuned_pred": "पन्जा",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "मनोज भन्दा इन्दिरा बढी नै छिटो छ। यी मध्ये सबैभन्दा छिटो को हो? उत्तर:",
+      "gold": "इन्दिरा",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "यो एक राम्रो छ कि यो एक राम्रो",
+      "finetuned_pred": "इन्दिरा",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "तानसेन को दूरी २३४ किलोमिटर छ। सिन्धुपाल्चोक को दूरी ३१७ किलोमिटर बराबर छ। यी मध्ये कसको दूरी सबैभन्दा कम छ? उत्तर:",
+      "gold": "तानसेन",
+      "template_family": "pairwise_numeric",
+      "pretrained_pred": "यो दूरी २३४ किलोमिटर छ। यो",
       "finetuned_pred": "तानसेन",
       "correct_pretrained": false,
-      "correct_finetuned": false
+      "correct_finetuned": true
     },
     {
-      "prompt": "लाहान को दूरी १८८७ किलोमिटर छ। पर्वत को दूरी १५३० किलोमिटर छ। यी मध्ये कसको दूरी सबैभन्दा बढी छ? उत्तर:",
-      "gold": "लाहान",
+      "prompt": "तानसेन को दूरी २३ किलोमिटर बराबर छ। नेपालगंज को दूरी १९६४ किलोमिटर बराबर छ। कसको दूरी कम छ? उत्तर:",
+      "gold": "तानसेन",
       "template_family": "pairwise_numeric",
-      "pretrained_pred": "उत्तर: उत्तर: उत्तर: उत्तर:",
-      "finetuned_pred": "ताहान",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "माया, दिनेश भन्दा अग्लो छ। दिनेश र सपना मध्ये, दिनेश बढी अग्लो छ। कान्छा को तुलनामा इन्दिरा बढी अग्लो छ। सपना, इन्दिरा भन्दा अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
-      "gold": "माया",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
-      "finetuned_pred": "राजु",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "पर्वत को तुलनामा बुटवल बढी टाढा छ। यी सबैमा सबैभन्दा कम टाढा को हो? उत्तर:",
-      "gold": "पर्वत",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "यो एक सानो छ, तर यो धेरै",
-      "finetuned_pred": "पर्वत",
+      "pretrained_pred": "यो दूरी १९७४ किलोमिटर छ।",
+      "finetuned_pred": "तानसेन",
       "correct_pretrained": false,
       "correct_finetuned": true
     },
     {
-      "prompt": "अनिता र सपना मध्ये, अनिता बढी ठूलो छ। अनिता को तुलनामा माया बढी ठूलो छ। माया को तुलनामा इन्दिरा बढी ठूलो छ। महेश र इन्दिरा मध्ये, महेश बढी ठूलो छ। यी सबैमा सबैभन्दा कम ठूलो को हो? उत्तर:",
-      "gold": "सपना",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "महेश र इन्दिरा बीचको",
-      "finetuned_pred": "संखुवासभा",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "विनोद, इन्दिरा भन्दा अग्लो छ। पार्वती, विनोद भन्दा अग्लो छ। यी मध्ये बीचमा को पर्छ? उत्तर:",
-      "gold": "विनोद",
+      "prompt": "शंकर भन्दा सरस्वती बढी नै अग्लो छ। यादव र सरस्वती मध्ये, यादव बढी अग्लो छ। यी सबैमा सबैभन्दा अग्लो को हो? उत्तर:",
+      "gold": "यादव",
       "template_family": "transitive_3",
-      "pretrained_pred": "यो एक विशाल छ। यो एक विशाल",
-      "finetuned_pred": "यी",
+      "pretrained_pred": "को हो? उत्तर: को हो?",
+      "finetuned_pred": "सुरेन्द्र",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
     {
-      "prompt": "इन्दिरा को तुलनामा दिनेश बढी गह्रौं छ। इन्दिरा र विनोद मध्ये, इन्दिरा बढी गह्रौं छ। तीन जनामध्ये बीचको को हो? उत्तर:",
-      "gold": "इन्दिरा",
-      "template_family": "transitive_3",
-      "pretrained_pred": "इन्दिरा र विनोदको बीच",
-      "finetuned_pred": "इरा",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "चश्मा को मूल्य ३५८६ रुपैयाँ छ। बत्ती को मूल्य ४६४८ रुपैयाँ छ। बाल्टी को मूल्य ७५८ रुपैयाँ छ। कलम को मूल्य ४३०४ रुपैयाँ छ। बाल्टी र कलम मध्ये कसको मूल्य बढी छ? उत्तर:",
-      "gold": "कलम",
-      "template_family": "numeric_multi",
-      "pretrained_pred": "बाल्टी को मूल्य ४०८५",
-      "finetuned_pred": "चम्चा",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "महेश, पार्वती भन्दा ठूलो छ। यी सबैमा सबैभन्दा कम ठूलो को हो? उत्तर:",
-      "gold": "पार्वती",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "यो एक ठूलो छ। यो एक ठूलो",
-      "finetuned_pred": "पार्वत",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "दिनेश को तुलनामा प्रविण बढी गह्रौं छ। प्रविण को तुलनामा महेश बढी गह्रौं छ। महेश को तुलनामा सन्तोष बढी गह्रौं छ। दिनेश र अनिता मध्ये, दिनेश बढी गह्रौं छ। महेश र दिनेश मा, को बढी गह्रौं छ? उत्तर:",
-      "gold": "महेश",
+      "prompt": "कान्छा भन्दा पुष्पा बढी नै छिटो छ। अनूप, कान्छा भन्दा कम छिटो छ। विशाखा र यज्ञ मध्ये, विशाखा बढी छिटो छ। पुष्पा को तुलनामा यज्ञ बढी छिटो छ। सबैभन्दा कम छिटो को हो? उत्तर:",
+      "gold": "अनूप",
       "template_family": "chain_5hop",
-      "pretrained_pred": "दिनेश र दिनेश को गह्रौं छ",
-      "finetuned_pred": "महेश",
+      "pretrained_pred": "यो एक धेरै छिटो छ। यो एक",
+      "finetuned_pred": "कान्छा",
       "correct_pretrained": false,
-      "correct_finetuned": true
+      "correct_finetuned": false
     }
   ]
 }

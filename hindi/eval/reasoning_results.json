@@ -2,207 +2,231 @@
   "pretrained": {
     "exact_match": 0.0,
     "per_family": {
-      "pairwise_symbolic": 0.0,
-      "chain_5hop": 0.0,
-      "pairwise_numeric": 0.0,
       "chain_4hop": 0.0,
+      "chain_5hop": 0.0,
+      "numeric_multi": 0.0,
       "transitive_3": 0.0,
-      "numeric_multi": 0.0
+      "pairwise_symbolic": 0.0,
+      "pairwise_numeric": 0.0
     },
     "n_examples": 4500
   },
   "finetuned": {
-    "exact_match": 0.36,
+    "exact_match": 0.37444444444444447,
     "per_family": {
-      "pairwise_symbolic": 0.6616822429906543,
-      "chain_5hop": 0.31833333333333336,
-      "pairwise_numeric": 0.1311787072243346,
-      "chain_4hop": 0.4660714285714286,
-      "transitive_3": 0.48109965635738833,
-      "numeric_multi": 0.16700201207243462
+      "chain_4hop": 0.5352941176470588,
+      "chain_5hop": 0.4266666666666667,
+      "numeric_multi": 0.2722419928825623,
+      "transitive_3": 0.39752650176678445,
+      "pairwise_symbolic": 0.2290836653386454,
+      "pairwise_numeric": 0.26964285714285713
+    },
+    "n_examples": 4500
+  },
+  "pretrained_restricted": {
+    "exact_match": 0.296,
+    "per_family": {
+      "chain_4hop": 0.21372549019607842,
+      "chain_5hop": 0.20333333333333334,
+      "numeric_multi": 0.3096085409252669,
+      "transitive_3": 0.3374558303886926,
+      "pairwise_symbolic": 0.5079681274900398,
+      "pairwise_numeric": 0.4232142857142857
+    },
+    "n_examples": 4500
+  },
+  "finetuned_restricted": {
+    "exact_match": 0.5393333333333333,
+    "per_family": {
+      "chain_4hop": 0.6352941176470588,
+      "chain_5hop": 0.555,
+      "numeric_multi": 0.41459074733096085,
+      "transitive_3": 0.5247349823321554,
+      "pairwise_symbolic": 0.5239043824701195,
+      "pairwise_numeric": 0.5553571428571429
     },
     "n_examples": 4500
   },
   "qualitative_examples": [
     {
-      "prompt": "विनोद और दीपक में, विनोद ज़्यादा तेज़ है। इन सबमें सबसे कम तेज़ कौन है? उत्तर:",
-      "gold": "दीपक",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "\"मैंने कभी भी अपने जीवन में",
-      "finetuned_pred": "दीपक",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "लैंप और थैला में, लैंप ज़्यादा महंगा है। इन सबमें सबसे महंगा कौन है? उत्तर:",
-      "gold": "लैंप",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "\"मैंने अपने घर में एक छोटा",
-      "finetuned_pred": "लैंप",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "पूजा, रोहन से लंबा है। अजय की तुलना में रोहन ज़्यादा लंबा है। विनोद, पूजा से लंबा है। श्याम की तुलना में अजय ज़्यादा लंबा है। इन सबमें सबसे लंबा कौन है? उत्तर:",
-      "gold": "विनोद",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "\"मैंने कभी कभी कभी रोहन",
-      "finetuned_pred": "आरती",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "विनोद, शोभा से बड़ा है। दीपक और विनोद में, दीपक ज़्यादा बड़ा है। पूजा की तुलना में शोभा ज़्यादा बड़ा है। रमेश और दीपक में, रमेश ज़्यादा बड़ा है। इन सबमें सबसे कम बड़ा कौन है? उत्तर:",
-      "gold": "पूजा",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "\"मैंने कभी भी अपने जीवन में",
-      "finetuned_pred": "आरती",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "पूजा की तुलना में नरेश ज़्यादा लंबा है। पूजा, कविता से लंबा है। कविता और अजय में, कविता ज़्यादा लंबा है। अजय और श्याम में, अजय ज़्यादा लंबा है। इन सबमें सबसे लंबा कौन है? उत्तर:",
-      "gold": "नरेश",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "\"मैंने अपने पिता को खो दिया",
-      "finetuned_pred": "अभिषेक",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "नरेश की लंबाई १९४ सेंटीमीटर है। दीपक की लंबाई १९४ सेंटीमीटर है। क्या नरेश और दीपक की लंबाई बराबर है? उत्तर:",
-      "gold": "हाँ",
-      "template_family": "pairwise_numeric",
-      "pretrained_pred": "यह एक छोटा सा क्षेत्र है। यह",
-      "finetuned_pred": "हाँ",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "चादर और छाता में, चादर ज़्यादा महंगा है। लैंप, थैला से महंगा है। लैंप की तुलना में छाता ज़्यादा महंगा है। चादर और थैला में से कौन ज़्यादा महंगा है? उत्तर:",
-      "gold": "चादर",
+      "prompt": "प्रवीण, यशवंत से बड़ा है। इंदु, निर्मला से कम बड़ा है। निर्मला से यशवंत अधिक बड़ा है। इन सबमें सबसे अधिक बड़ा कौन है? उत्तर:",
+      "gold": "प्रवीण",
       "template_family": "chain_4hop",
-      "pretrained_pred": "चादर और थैला में से",
-      "finetuned_pred": "चादर",
+      "pretrained_pred": "- 'मैंने कभी कभी कभी कभी",
+      "finetuned_pred": "यशवंत",
       "correct_pretrained": false,
-      "correct_finetuned": true
+      "correct_finetuned": false
     },
     {
-      "prompt": "दीपक, रोहन से लंबा है। शोभा, दीपक से लंबा है। इन सबमें सबसे कम लंबा कौन है? उत्तर:",
-      "gold": "रोहन",
-      "template_family": "transitive_3",
-      "pretrained_pred": "शोभा, दीपक, दीपक, दीपक",
-      "finetuned_pred": "रोहन",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "भोपाल, इंदौर से दूर है। इनमें से सबसे ज़्यादा दूर कौन है? उत्तर:",
-      "gold": "भोपाल",
-      "template_family": "pairwise_symbolic",
+      "prompt": "कोरबा, वाराणसी से दूर है। वाराणसी की तुलना में राजकोट कम दूर है। कोरबा से विजयवाड़ा अधिक दूर है। ग्वालियर, विजयवाड़ा से दूर है। इनमें से सबसे ज़्यादा दूर कौन है? उत्तर:",
+      "gold": "ग्वालियर",
+      "template_family": "chain_5hop",
       "pretrained_pred": "भारत के सबसे बड़े राज्य उत्तर प्रदेश में",
-      "finetuned_pred": "जोधपुर",
+      "finetuned_pred": "विजयवाड़ा",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
     {
-      "prompt": "रमेश की वज़न ८३ किलो है। प्रवीण की वज़न ८८ किलो है। अजय की वज़न ४० किलो है। दीपक की वज़न ५२ किलो है। रमेश और अजय में, किसकी वज़न ज़्यादा है? उत्तर:",
-      "gold": "रमेश",
-      "template_family": "numeric_multi",
-      "pretrained_pred": "अजय की वज़न ४० किलो है।",
-      "finetuned_pred": "दिनेश",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "नरेश, कविता से भारी है। प्रवीण की तुलना में शोभा ज़्यादा भारी है। ज्योति और नरेश में, ज्योति ज़्यादा भारी है। प्रवीण, ज्योति से भारी है। इनमें से सबसे कम भारी कौन है? उत्तर:",
-      "gold": "कविता",
+      "prompt": "वर्षा से मानसी अधिक लंबा है। मानसी, तुषार से कम लंबा है। सुरेंद्र से शालिनी अधिक लंबा है। शालिनी, वर्षा से कम लंबा है। इन सबमें सबसे कम लंबा कौन है? उत्तर:",
+      "gold": "सुरेंद्र",
       "template_family": "chain_5hop",
-      "pretrained_pred": "\"मैंने अपने पिता को खो दिया",
-      "finetuned_pred": "कविता",
+      "pretrained_pred": "यह एक छोटा सा हिस्सा है। यह",
+      "finetuned_pred": "शालिनी",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "शांति से यशवंत अधिक लंबा है। वरुण, शांति से कम लंबा है। संगीता, वरुण से कम लंबा है। यशवंत, अनु से कम लंबा है। शांति और संगीता में से कौन ज़्यादा लंबा है? उत्तर:",
+      "gold": "शांति",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "\"मैंने कभी नहीं सोचा था",
+      "finetuned_pred": "शांति",
       "correct_pretrained": false,
       "correct_finetuned": true
     },
     {
-      "prompt": "कोलकाता की दूरी १८८७ किलोमीटर है। इंदौर की दूरी १५३० किलोमीटर है। इनमें से किसकी दूरी सबसे ज़्यादा है? उत्तर:",
-      "gold": "कोलकाता",
+      "prompt": "निखिल से नरेश अधिक तेज़ है। नरेश, इंदु से कम तेज़ है। सुमन से निखिल अधिक तेज़ है। प्रवीण, सुमन से कम तेज़ है। इन सबमें सबसे कम तेज़ कौन है? उत्तर:",
+      "gold": "प्रवीण",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "\"मैंने अपने पिता को बहुत ते",
+      "finetuned_pred": "सुमन",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "शालिनी की रफ़्तार ११३ किमी प्रति घंटा है। समीर की रफ़्तार २१ किमी प्रति घंटा है। रीता की रफ़्तार ६८ किमी प्रति घंटा के बराबर है। इन सबमें से किसकी रफ़्तार अधिक है? उत्तर:",
+      "gold": "शालिनी",
+      "template_family": "numeric_multi",
+      "pretrained_pred": "\"मैंने रफ़्तार को बहुत",
+      "finetuned_pred": "शालिनी",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "रस्सी और सैंडल में, रस्सी ज़्यादा महंगा है। ताला की तुलना में रस्सी कम महंगा है। तीनों में बीच वाला कौन है? उत्तर:",
+      "gold": "रस्सी",
+      "template_family": "transitive_3",
+      "pretrained_pred": "\"मैंने कभी भी अपने हाथ से",
+      "finetuned_pred": "रस्सी",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "आकाश, अरुण से कम तेज़ है। इन सबमें सबसे अधिक तेज़ कौन है? उत्तर:",
+      "gold": "अरुण",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "\"मैंने अपने जीवन में कभी भी",
+      "finetuned_pred": "आकाश",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "अनुज की तुलना में संदीप ज़्यादा भारी है। इनमें से सबसे कम भारी कौन है? उत्तर:",
+      "gold": "अनुज",
+      "template_family": "pairwise_symbolic",
+      "pretrained_pred": "\"मैंने अपने पिता को खो दिया",
+      "finetuned_pred": "कल्पना",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "वरुण की तुलना में राहुल ज़्यादा बड़ा है। राहुल से राधिका अधिक बड़ा है। इन सबमें सबसे कम बड़ा कौन है, बताइए? उत्तर:",
+      "gold": "वरुण",
+      "template_family": "transitive_3",
+      "pretrained_pred": "राहुल से राधिका के बारे में",
+      "finetuned_pred": "कार्तिक",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "निर्मला और संदीप में, निर्मला ज़्यादा लंबा है। रिया, संदीप से कम लंबा है। राहुल, निर्मला से लंबा है। इन सबमें सबसे कम लंबा कौन है? उत्तर:",
+      "gold": "रिया",
+      "template_family": "chain_4hop",
+      "pretrained_pred": "राहुल, निर्मला से बड़ा है।",
+      "finetuned_pred": "नरेंद्र",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "अरुण से शांति अधिक भारी है। राहुल से दिनेश अधिक भारी है। यशवंत, राहुल से कम भारी है। शांति, यशवंत से कम भारी है। यशवंत और अरुण में, कौन ज़्यादा भारी है? उत्तर:",
+      "gold": "यशवंत",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "राहुल से कम भारी है। राहुल से",
+      "finetuned_pred": "यशवंत",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "सुरेंद्र की तुलना में ईशान ज़्यादा बड़ा है। ईशान से वर्षा अधिक बड़ा है। इनमें से बीच में कौन है? उत्तर:",
+      "gold": "ईशान",
+      "template_family": "transitive_3",
+      "pretrained_pred": "भारत के पूर्व प्रधानमंत्री राजीव गांधी की हत्या",
+      "finetuned_pred": "ईशान",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "विजयवाड़ा, मदुरै से दूर है। विजयवाड़ा, मैसूर से कम दूर है। सबसे कम दूर कौन है? उत्तर:",
+      "gold": "मदुरै",
+      "template_family": "transitive_3",
+      "pretrained_pred": "दक्षिण भारत में स्थित विजयवाड़ा एक छोटा",
+      "finetuned_pred": "विजयवाड़ा",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "इंदु की तुलना में दीपिका कम बड़ा है। सुरेंद्र से दीपिका अधिक बड़ा है। राहुल, सुरेंद्र से कम बड़ा है। दीपिका और राहुल में से कौन ज़्यादा बड़ा है? उत्तर:",
+      "gold": "दीपिका",
+      "template_family": "chain_4hop",
+      "pretrained_pred": "दीपिका ने कहा कि दीपिका को लगता है",
+      "finetuned_pred": "दीपिका",
+      "correct_pretrained": false,
+      "correct_finetuned": true
+    },
+    {
+      "prompt": "केला की तुलना में सेब ज़्यादा महंगा है। तकिया की तुलना में छाता ज़्यादा महंगा है। सेब की तुलना में तकिया ज़्यादा महंगा है। छाता से सैंडल अधिक महंगा है। इन सबमें सबसे कम महंगा कौन है, बताइए? उत्तर:",
+      "gold": "केला",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "छाता से सैंडल की तुलना",
+      "finetuned_pred": "कोबरा",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "वीरेंद्र से अरुण अधिक बड़ा है। अनु की तुलना में निर्मला कम बड़ा है। निर्मला और अरुण में, निर्मला ज़्यादा बड़ा है। विकास और अनु में, विकास ज़्यादा बड़ा है। इन सबमें सबसे अधिक बड़ा कौन है? उत्तर:",
+      "gold": "विकास",
+      "template_family": "chain_5hop",
+      "pretrained_pred": "\"मैंने कभी नहीं सोचा था",
+      "finetuned_pred": "उमेश",
+      "correct_pretrained": false,
+      "correct_finetuned": false
+    },
+    {
+      "prompt": "संगीता की लंबाई १४१ सेंटीमीटर के बराबर है। संदीप की लंबाई १७८ सेंटीमीटर के बराबर है। इन सबमें से किसकी लंबाई सबसे कम है? उत्तर:",
+      "gold": "संगीता",
       "template_family": "pairwise_numeric",
-      "pretrained_pred": "भारत के सबसे बड़े शहर इंदौर में स्थित",
-      "finetuned_pred": "नागपुर",
+      "pretrained_pred": "व्यास के लिए, एक लंबाई",
+      "finetuned_pred": "कासिम",
       "correct_pretrained": false,
       "correct_finetuned": false
     },
     {
-      "prompt": "कविता, रमेश से लंबा है। रमेश और अजय में, रमेश ज़्यादा लंबा है। नरेश की तुलना में पूजा ज़्यादा लंबा है। अजय, पूजा से लंबा है। इन सबमें सबसे लंबा कौन है? उत्तर:",
-      "gold": "कविता",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "\"मैंने कभी कभी कभी पूजा नहीं",
-      "finetuned_pred": "इंदु",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "इंदौर की तुलना में वाराणसी ज़्यादा दूर है। इन सबमें सबसे कम दूर कौन है? उत्तर:",
-      "gold": "इंदौर",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "उत्तरः व्याख्या : वाराणसी में गंगा",
-      "finetuned_pred": "नागपुर",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "प्रवीण और अजय में, प्रवीण ज़्यादा बड़ा है। प्रवीण की तुलना में कविता ज़्यादा बड़ा है। कविता की तुलना में पूजा ज़्यादा बड़ा है। श्याम और पूजा में, श्याम ज़्यादा बड़ा है। इन सबमें सबसे कम बड़ा कौन है? उत्तर:",
-      "gold": "अजय",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "कविता की तुलना में कम है। कविता",
-      "finetuned_pred": "अभिषेक",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "रोहन, पूजा से लंबा है। ज्योति, रोहन से लंबा है। इनमें से बीच में कौन है? उत्तर:",
-      "gold": "रोहन",
-      "template_family": "transitive_3",
-      "pretrained_pred": "ज्योति, रोहन से लंबा है।",
-      "finetuned_pred": "ज्योति",
-      "correct_pretrained": false,
-      "correct_finetuned": false
-    },
-    {
-      "prompt": "पूजा की तुलना में रमेश ज़्यादा भारी है। पूजा और रोहन में, पूजा ज़्यादा भारी है। तीनों में बीच वाला कौन है? उत्तर:",
-      "gold": "पूजा",
-      "template_family": "transitive_3",
-      "pretrained_pred": "\"मैंने अपने पिता को खो दिया",
-      "finetuned_pred": "पूजा",
+      "prompt": "विनोद और सुरेंद्र में, विनोद ज़्यादा लंबा है। सुरेंद्र, रिया से लंबा है। विनोद से विपुल अधिक लंबा है। इन दोनों में से -- विपुल या सुरेंद्र -- कौन ज़्यादा लंबा है? उत्तर:",
+      "gold": "विपुल",
+      "template_family": "chain_4hop",
+      "pretrained_pred": "-- 'मैंने अपने जीवन में",
+      "finetuned_pred": "विपुल",
       "correct_pretrained": false,
       "correct_finetuned": true
     },
     {
-      "prompt": "थैला की कीमत ३५८६ रुपये है। लैंप की कीमत ४६४८ रुपये है। पंखा की कीमत ७५८ रुपये है। आम की कीमत ४३०४ रुपये है। पंखा और आम में से किसकी कीमत ज़्यादा है? उत्तर:",
-      "gold": "आम",
-      "template_family": "numeric_multi",
-      "pretrained_pred": "भारत में सबसे महंगी और महंगी",
-      "finetuned_pred": "केला",
+      "prompt": "डोरी की कीमत ३१५१ रुपये के बराबर है। कांटा की कीमत १८८७ रुपये के बराबर है। किसकी कीमत ज़्यादा है? उत्तर:",
+      "gold": "डोरी",
+      "template_family": "pairwise_numeric",
+      "pretrained_pred": "भारत में कांटा की कीमत में",
+      "finetuned_pred": "कांटा",
       "correct_pretrained": false,
       "correct_finetuned": false
-    },
-    {
-      "prompt": "श्याम, ज्योति से बड़ा है। इन सबमें सबसे कम बड़ा कौन है? उत्तर:",
-      "gold": "ज्योति",
-      "template_family": "pairwise_symbolic",
-      "pretrained_pred": "- 'मैंने अपने पिता को खो",
-      "finetuned_pred": "ज्योति",
-      "correct_pretrained": false,
-      "correct_finetuned": true
-    },
-    {
-      "prompt": "रमेश की तुलना में दीपक ज़्यादा भारी है। दीपक की तुलना में श्याम ज़्यादा भारी है। श्याम की तुलना में शोभा ज़्यादा भारी है। रमेश और प्रवीण में, रमेश ज़्यादा भारी है। श्याम और रमेश में, कौन ज़्यादा भारी है? उत्तर:",
-      "gold": "श्याम",
-      "template_family": "chain_5hop",
-      "pretrained_pred": "श्याम की तुलना में, श्याम की तुलना",
-      "finetuned_pred": "श्याम",
-      "correct_pretrained": false,
-      "correct_finetuned": true
     }
   ]
 }

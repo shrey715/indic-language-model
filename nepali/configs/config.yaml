@@ -50,12 +50,14 @@ train:
   seed: 1337
 
 finetune:
-  lr: 8.0e-5
-  min_lr: 8.0e-6
-  warmup_steps: 100
+  # Phase 3 refinement: see hindi/configs/config.yaml's finetune: block for
+  # the full rationale (identical schedule across languages by design).
+  lr: 5.0e-5
+  min_lr: 5.0e-6
+  warmup_steps: 250
   epochs: 5
   batch_size: 32
-  max_len: 64
+  max_len: 112
   weight_decay: 0.05
   betas: [0.9, 0.95]
   grad_clip: 1.0

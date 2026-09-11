@@ -82,6 +82,19 @@ def test_derive_ground_truth_numeric(pb):
 
 
 @pytest.mark.parametrize("pb", PHRASEBANKS, ids=["hindi", "nepali"])
+def test_entity_pools_are_large_enough_for_generalization(pb):
+    """Small pools make it easy for the model to memorize name-pair
+    statistics instead of learning the comparison operation itself -- keep
+    each pool large enough that even after the train/val/test partition,
+    train still sees a wide variety of distinct entities (see report/phase3's
+    discussion of weak structural generalization on the held-out chain-5-hop
+    family, plausibly worsened by the original ~36-name effective train pool)."""
+    assert len(pb.ENTITY_POOLS["person"]["train"]) >= 100
+    assert len(pb.ENTITY_POOLS["item"]["train"]) >= 40
+    assert len(pb.ENTITY_POOLS["place"]["train"]) >= 40
+
+
+@pytest.mark.parametrize("pb", PHRASEBANKS, ids=["hindi", "nepali"])
 def test_entity_pool_partition_is_disjoint(pb):
     for entity_kind, pools in pb.ENTITY_POOLS.items():
         train, val, test = set(pools["train"]), set(pools["val"]), set(pools["test"])

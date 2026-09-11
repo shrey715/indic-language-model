@@ -61,6 +61,19 @@ def render_comparison_table(results_by_lang: dict[str, dict]) -> str:
         lines.append(row(f"  {family} exact-match", lambda r, family=family: f"{r['per_family'].get(family, float('nan')):.3f}" if family in r["per_family"] else "n/a"))
 
     lines.append(row("n test examples", lambda r: f"{r['n_examples']:,}"))
+
+    # Restricted (answer-constrained, teacher-forced) scoring, if present -- see
+    # scripts/eval/eval_reasoning.py's predict_all_restricted. Older
+    # reasoning_results.json files predate this metric, so skip the row
+    # entirely rather than rendering "n/a" everywhere if any language lacks it.
+    if all("pretrained_restricted" in results_by_lang[lang] and "finetuned_restricted" in results_by_lang[lang] for lang in langs):
+        def restricted_row(label: str, fn) -> str:
+            pretrained_cells = [fn(results_by_lang[lang]["pretrained_restricted"]) for lang in langs]
+            finetuned_cells = [fn(results_by_lang[lang]["finetuned_restricted"]) for lang in langs]
+            return f"| {label} | " + " | ".join(pretrained_cells) + " | " + " | ".join(finetuned_cells) + " |"
+
+        lines.append(restricted_row("Overall exact-match (answer-restricted)", lambda r: f"{r['exact_match']:.3f}"))
+
     return "\n".join(lines)
 
 

@@ -55,19 +55,50 @@ _PERSON_NAMES = [
     "सुशिल", "विशाल", "सुजन", "प्रदिप", "गणेश", "शिव", "दुर्गा", "लक्ष्मी", "पार्वती", "सरस्वती",
     "बिनिता", "सुनिल", "अनिल", "दिनेश", "महेश", "रमेश", "नविन", "किरण", "पूजा", "सपना",
     "रेखा", "माया", "कल्पना", "इन्दिरा", "रोशनी", "अनुप", "प्रेम", "तुलसी", "बहादुर", "कान्छा",
+    # -- expanded (Phase 3 refinement): the original 60-name pool left only ~36
+    # names in the train split after partition_pool's 60/20/20 split, letting
+    # the model plausibly memorize name-pair statistics instead of learning
+    # the comparison operation -- see report/phase3's discussion of weak
+    # structural generalization on the held-out chain-5-hop family (worst for
+    # Nepali of the two languages).
+    "विनय", "विजयराज", "गोविन्द", "यज्ञ", "दामोदर", "केशव", "माधव", "नारायण", "भीम", "युधिष्ठिर",
+    "सहदेव", "नकुल", "चन्द्र", "सूर्य", "इन्द्र", "पवन", "अग्नि", "उदय", "प्रताप", "वीर",
+    "धन", "कुल", "राज", "युवराज", "रत्न", "मणि", "हरिश", "गिरीश", "अनूप", "सुरेन्द्र",
+    "महेन्द्र", "नरेन्द्र", "जितेन्द्र", "भूपेन्द्र", "धर्मेन्द्र", "योगेन्द्र", "राजेन्द्र", "उपेन्द्र", "देवेन्द्र", "यादव",
+    "सुदन", "सुजल", "विपिन", "सुयोग", "सुभाष", "दुर्गेश", "राजिव", "संजिव", "पंकज", "रजत",
+    "अंकित", "रोहित", "मनोज", "कपिल", "अर्पित", "सुनयना", "विशाखा", "चन्द्रा", "गंगा", "जमुना",
+    "कोशी", "सेती", "करुणा", "शान्ता", "उमा", "गौरी", "भवानी", "अन्नपूर्णा", "सावित्री", "राधा",
+    "सीतादेवी", "गीतादेवी", "शारदा", "सुशीला", "कौशल्या", "सुनन्दा", "प्रतिभा", "अनुराधा", "मधु", "चम्पा",
+    "गुलाब", "पुष्पा", "फूलमाया", "सानुमाया", "कान्छी", "जेठी", "माइली", "साइली", "ठूली", "सरला",
+    "रमिला", "पवित्रा", "कान्ता", "वसन्ती", "हिमानी", "दीपा", "रूपा", "प्रिया", "अंजु", "सन्तोषी",
+    "कल्याणी", "रचना", "स्वाति", "ज्योति", "मंजु", "इन्दु", "उर्मिला",
+    "जगदीश", "परशुराम", "लक्ष्मण", "भरत", "दशरथ", "अंगद", "सुग्रीव", "हनुमान", "वासुदेव", "गोकुल",
+    "मुकुन्द", "वल्लभ", "शंकर", "विश्वनाथ", "जानकी", "कौशिकी", "वैदेही", "रुक्मिणी", "यशोमती", "देवकी",
 ]
 
 _ITEM_NAMES = [
     "सुन्तला", "केरा", "स्याउ", "किताब", "कलम", "घडी", "साइकल", "मोबाइल", "टोपी", "जुत्ता",
     "झोला", "छाता", "कुर्सी", "टेबल", "पंखा", "बत्ती", "बोरा", "भाँडा", "खेलौना", "चश्मा",
     "कप", "प्लेट", "चम्चा", "बाल्टी", "कम्बल", "तकिया", "बोतल", "डोरी", "झुम्का", "माला",
-]  # 30 total -- kept well above the max 5 distinct entities any single family needs, even after the train/val/test partition (see partition_pool)
+    # -- expanded (Phase 3 refinement, see _PERSON_NAMES comment above)
+    "पेन्सिल", "रबर", "स्केल", "डायरी", "दराज", "झुलुवा", "ऐना", "कंघी", "साबुन", "तौलिया",
+    "चप्पल", "सैन्डल", "पन्जा", "मोजा", "स्वेटर", "शल", "रुमाल", "औंठी", "हार", "बाला",
+    "बुट्टा", "चुरा", "थैली", "पर्स", "साँचो", "ताल्चा", "भ्‍याकुम्‍वर", "सिँढी", "कुचो", "चिम्टा",
+    "तावा", "कराही", "काँटा", "चक्कु", "गिलास", "थाल", "कचौरा", "जग", "गमला", "डोको",
+    "रस्सी", "सिटी", "चंगा", "पासा", "झोलुंगे",
+]  # 75 total -- kept well above the max 5 distinct entities any single family needs, even after the train/val/test partition (see partition_pool)
 
 _PLACE_NAMES = [
     "काठमाडौं", "पोखरा", "विराटनगर", "धरान", "बुटवल", "नेपालगंज", "इटहरी", "जनकपुर", "हेटौंडा", "दमक",
     "भरतपुर", "लाहान", "गोरखा", "पाटन", "भक्तपुर", "इलाम", "तानसेन", "सुर्खेत", "जुम्ला", "ताप्लेजुङ",
     "वीरगंज", "दमौली", "तुलसीपुर", "घोराही", "लमजुङ", "स्याङ्जा", "बाग्लुङ", "पर्वत", "रामेछाप", "संखुवासभा",
-]  # 30 total -- see _ITEM_NAMES comment
+    # -- expanded (Phase 3 refinement, see _PERSON_NAMES comment above)
+    "धनकुटा", "ललितपुर", "पाँचथर", "तेह्रथुम", "भोजपुर", "खोटाङ", "ओखलढुङ्गा", "सोलुखुम्बु", "सिन्धुली", "उदयपुर",
+    "सप्तरी", "सिराहा", "धनुषा", "महोत्तरी", "सर्लाही", "रौतहट", "बारा", "पर्सा", "चितवन", "मकवानपुर",
+    "काभ्रे", "सिन्धुपाल्चोक", "रसुवा", "नुवाकोट", "धादिङ", "मुस्ताङ", "मनाङ", "तनहुँ", "डोल्पा", "म्याग्दी",
+    "बागलुङ", "हुम्ला", "गुल्मी", "अर्घाखाँची", "पाल्पा", "कपिलवस्तु", "रुपन्देही", "नवलपरासी", "प्युठान", "रोल्पा",
+    "सल्यान", "बाँके", "बर्दिया", "दाङ", "जाजरकोट",
+]  # 75 total -- see _ITEM_NAMES comment
 
 _POOL_PARTITION_SEED = 9191  # independent of Hindi's partition seed and of the example-generation seed
 
@@ -97,18 +128,29 @@ _ORDER_STATEMENT_TEMPLATES = [
     lambda a, b, adj: f"{a}, {b} भन्दा {adj} छ।",
     lambda a, b, adj: f"{b} को तुलनामा {a} बढी {adj} छ।",
     lambda a, b, adj: f"{a} र {b} मध्ये, {a} बढी {adj} छ।",
+    # -- label-safe "less"-framing variants (Phase 3 refinement): restate the
+    # exact same (a, b) relation the caller already fixed (a more ADJ than
+    # b) from b's perspective instead of a's. This is NOT a blind word-swap
+    # augmentation -- entity order (the actual label, per derive_ground_truth)
+    # is never touched, only which of the two equivalent English glosses
+    # ("A is more than B" / "B is less than A") gets rendered.
+    lambda a, b, adj: f"{b}, {a} भन्दा कम {adj} छ।",
+    lambda a, b, adj: f"{a} को तुलनामा {b} कम {adj} छ।",
+    lambda a, b, adj: f"{b} भन्दा {a} बढी नै {adj} छ।",
 ]
 
 _MAX_QUESTION_TEMPLATES = [
     lambda adj: f"यी मध्ये सबैभन्दा {adj} को हो?",
     lambda adj: f"यी सबैमा सबैभन्दा {adj} को हो?",
     lambda adj: f"सबैभन्दा {adj} को हो?",
+    lambda adj: f"यी सबैमा सबैभन्दा बढी {adj} को हो?",
 ]
 
 _MIN_QUESTION_TEMPLATES = [
     lambda adj: f"यी मध्ये सबैभन्दा कम {adj} को हो?",
     lambda adj: f"यी सबैमा सबैभन्दा कम {adj} को हो?",
     lambda adj: f"सबैभन्दा कम {adj} को हो?",
+    lambda adj: f"यी मध्ये सबैभन्दा कम {adj} को हो, भन्नुहोस्?",
 ]
 
 _MID_QUESTION_TEMPLATES = [
@@ -152,7 +194,10 @@ def render_ordering_prompt(domain: str, entities: list[str], question_kind: str,
 
 # --- Numeric (explicit values, possible ties) rendering --------------------
 
-_NUMERIC_STATEMENT_TEMPLATE = lambda name, noun, value, unit: f"{name} को {noun} {to_devanagari_digits(value)} {unit} छ।"
+_NUMERIC_STATEMENT_TEMPLATES = [
+    lambda name, noun, value, unit: f"{name} को {noun} {to_devanagari_digits(value)} {unit} छ।",
+    lambda name, noun, value, unit: f"{name} को {noun} {to_devanagari_digits(value)} {unit} बराबर छ।",
+]
 
 _NUMERIC_MAX_QUESTION_TEMPLATES = [
     lambda noun: f"यी मध्ये कसको {noun} सबैभन्दा बढी छ?",
@@ -185,7 +230,7 @@ def render_numeric_prompt(domain: str, entities: list[str], values: list[int], q
     """
     noun = ATTR_NOUN[domain]
     unit = DOMAINS[domain].unit
-    clauses = [_NUMERIC_STATEMENT_TEMPLATE(name, noun, value, unit) for name, value in zip(entities, values)]
+    clauses = [rng.choice(_NUMERIC_STATEMENT_TEMPLATES)(name, noun, value, unit) for name, value in zip(entities, values)]
     rng.shuffle(clauses)
     statement = " ".join(clauses)
 

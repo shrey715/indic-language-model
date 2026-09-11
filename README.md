@@ -72,6 +72,6 @@ Pretrained, NoPE-ablation, and (Phase 3) reasoning-finetuned checkpoints all liv
 
 - [`report/phase1/report.tex`](report/phase1/report.tex) -- data pipeline, corpus stats, tokenizer sweep.
 - [`report/phase2/report.tex`](report/phase2/report.tex) -- pretraining results, generation quality, attention analysis, resource comparison, NoPE ablation.
-- `report/phase3/report.tex` -- reasoning finetuning results, pretrained-vs-finetuned attention comparison, final Model H vs Model L discussion (in progress).
+- [`report/phase3/report.tex`](report/phase3/report.tex) -- reasoning finetuning results (including answer-restricted scoring, separating decoding failure from reasoning failure), pretrained-vs-finetuned attention comparison, final Model H vs Model L discussion, and a full Phase 1-2 consolidation (data/tokenizer, architecture/pretraining/attention, NoPE ablation) so this report stands on its own.
 
 Every table/figure is generated live from real pipeline output (`scripts/processing/phase1_figs.py`, `phase2_figs.py`), never hand-asserted. Compile with `xelatex`/`lualatex`, not `pdflatex` -- the reports embed raw Devanagari text via a bundled Noto Sans Devanagari font.

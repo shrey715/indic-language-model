@@ -35,6 +35,7 @@ from scripts.model.transformer import MonolingualDecoderLM
 
 DEFAULT_MAX_NEW_TOKENS = 8  # answers are always a single entity name or a fixed tie-word, never more than a few subwords
 DEFAULT_N_QUALITATIVE = 20
+DEFAULT_RESTRICTED_BATCH_SIZE = 256  # rows per forward/generate call, chunked to bound peak GPU memory -- see predict_all and _batch_length_normalized_logprobs
 
 
 def load_reasoning_examples(jsonl_path: Path) -> list[dict]:
@@ -67,23 +68,30 @@ def normalize_answer(text: str) -> str:
     return text.strip().rstrip("।.,!?॥ ").strip()
 
 
-def generate_answer(model: MonolingualDecoderLM, tokenizer: spm.SentencePieceProcessor, prompt: str, device: str, max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS) -> str:
+def generate_answer(model: MonolingualDecoderLM, tokenizer: spm.SentencePieceProcessor, prompt: str, device: str, max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS, temperature: float = GREEDY_TEMPERATURE) -> str:
     """
-    Purpose: Greedily generate a short answer continuation for one prompt.
-        MonolingualDecoderLM.generate() has no early-stopping-on-eos (always
-        runs the full max_new_tokens) -- this function post-processes by
-        slicing at the first eos_id in the newly generated span before decoding.
+    Purpose: Generate a short answer continuation for one prompt (greedy by
+        default). MonolingualDecoderLM.generate() has no early-stopping-on-eos
+        (always runs the full max_new_tokens) -- this function post-processes
+        by slicing at the first eos_id in the newly generated span before
+        decoding, so a correct answer followed by eos isn't run into whatever
+        the model free-continues with afterward (this matters even for a
+        near-greedy temperature: the model's top-1 choice past its own eos is
+        just ordinary next-token prediction, not "no more to say").
     Parameters:
         model: Loaded MonolingualDecoderLM (eval-mode toggling handled by predict_all/evaluate_reasoning).
         tokenizer: The language's SentencePieceProcessor.
         prompt: Prompt text (already ends in the language's ANSWER_PREFIX, per generate_reasoning.py).
         device: e.g. "cuda:0".
         max_new_tokens: Generation budget.
+        temperature: Sampling temperature; defaults to GREEDY_TEMPERATURE
+            (near-argmax, what evaluation uses) -- callers wanting exploratory
+            sampling (e.g. webapp/app.py's temperature slider) pass their own.
     Return: Decoded answer text (post-eos-truncation).
     """
     prompt_ids = tokenizer.encode(prompt, out_type=int)
     idx = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-    generated = model.generate(idx, max_new_tokens=max_new_tokens, temperature=GREEDY_TEMPERATURE)
+    generated = model.generate(idx, max_new_tokens=max_new_tokens, temperature=temperature)
     new_ids = generated[0, len(prompt_ids) :].tolist()
     eos_id = tokenizer.eos_id()
     if eos_id in new_ids:
@@ -91,22 +99,173 @@ def generate_answer(model: MonolingualDecoderLM, tokenizer: spm.SentencePiecePro
     return tokenizer.decode(new_ids)
 
 
-def predict_all(model: MonolingualDecoderLM, tokenizer: spm.SentencePieceProcessor, examples: list[dict], device: str, max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS) -> list[str]:
+def predict_all(model: MonolingualDecoderLM, tokenizer: spm.SentencePieceProcessor, examples: list[dict], device: str, max_new_tokens: int = DEFAULT_MAX_NEW_TOKENS, max_batch_size: int = DEFAULT_RESTRICTED_BATCH_SIZE) -> list[str]:
     """
     Purpose: Generate answers for every example, toggling the model to eval
         mode for the duration and restoring whatever mode it was in
         beforehand -- safe to call mid-training-loop (see scripts.train.finetune's
         periodic validation) without leaving dropout disabled for subsequent
-        training steps.
+        training steps. Examples are grouped by their exact tokenized prompt
+        length and generated in batches per length group (chunked to
+        max_batch_size) instead of one model.generate() call per example --
+        the dominant cost at eval scale, since each individual call is
+        itself max_new_tokens sequential forward passes. No padding is
+        needed within a length group (every row has identical real length),
+        so this needs no changes to the model's absolute-position-embedding
+        / causal-mask-only attention, unlike batching across mixed lengths
+        would (that needs left-padding plus a per-row position offset this
+        architecture doesn't support -- see _batch_length_normalized_logprobs
+        for why right-padding is fine for pure scoring but generation is
+        different: a short row's *next real token* must land immediately
+        after its own prompt, not after shared trailing padding).
     Parameters:
         model, tokenizer, device, max_new_tokens: See generate_answer.
         examples: List of dicts with a "prompt" key (see load_reasoning_examples).
+        max_batch_size: Rows per generate() call, chunked to bound peak GPU memory.
     Return: List of decoded answer strings, same order as `examples`.
     """
     was_training = model.training
     model.eval()
+
+    prompt_ids_list = [tokenizer.encode(ex["prompt"], out_type=int) for ex in examples]
+    eos_id = tokenizer.eos_id()
+    length_groups: dict[int, list[int]] = {}
+    for i, ids in enumerate(prompt_ids_list):
+        length_groups.setdefault(len(ids), []).append(i)
+
+    predictions: list[str | None] = [None] * len(examples)
     with torch.no_grad():
-        predictions = [generate_answer(model, tokenizer, ex["prompt"], device, max_new_tokens) for ex in examples]
+        for indices in length_groups.values():
+            for start in range(0, len(indices), max_batch_size):
+                chunk = indices[start : start + max_batch_size]
+                idx = torch.tensor([prompt_ids_list[i] for i in chunk], dtype=torch.long, device=device)
+                generated = model.generate(idx, max_new_tokens=max_new_tokens, temperature=GREEDY_TEMPERATURE)
+                prompt_len = idx.size(1)
+                for row, i in enumerate(chunk):
+                    new_ids = generated[row, prompt_len:].tolist()
+                    if eos_id in new_ids:
+                        new_ids = new_ids[: new_ids.index(eos_id)]
+                    predictions[i] = tokenizer.decode(new_ids)
+
+    if was_training:
+        model.train()
+    return predictions
+
+
+def candidate_answers(example: dict, tie_word: str) -> list[str]:
+    """
+    Purpose: The legal answer space for one example -- its own named
+        entities plus the language's fixed tie-word, deduplicated and
+        order-preserving. Every example's answer is one of these (see
+        generate_reasoning.py's schema note / test_answers_are_always_entity_names_or_tie_word),
+        so this is exactly the candidate set predict_all_restricted scores
+        over, rather than the model's full open vocabulary.
+    Parameters:
+        example: A dict with an "entities" key (see load_reasoning_examples).
+        tie_word: The language's fixed "equal" answer word (e.g. pb.TIE_WORD).
+    Return: Deduplicated list of candidate answer strings.
+    """
+    candidates = []
+    for entity in example["entities"]:
+        if entity not in candidates:
+            candidates.append(entity)
+    if tie_word not in candidates:
+        candidates.append(tie_word)
+    return candidates
+
+
+def _batch_length_normalized_logprobs(model: MonolingualDecoderLM, rows: list[tuple[list[int], list[int]]], device: str, pad_id: int, max_batch_size: int = DEFAULT_RESTRICTED_BATCH_SIZE) -> list[float]:
+    """
+    Purpose: Mean per-token log-probability the model assigns to each row's
+        candidate-answer tokens immediately following its prompt, via
+        teacher forcing -- batched across many (prompt, candidate) rows in a
+        handful of large forward calls instead of one call per row (the
+        original implementation's bottleneck: scoring a 4,500-example test
+        set with ~3 candidates each meant ~15,000 individual single-row GPU
+        calls, dominated by Python/CUDA-dispatch overhead rather than actual
+        compute for a 26M-parameter model). Rows are right-padded to each
+        chunk's max length with `pad_id`; this is safe under pure causal
+        masking -- padding only ever appears after a row's real content, so
+        it can never affect an earlier real position's attention or logits,
+        the same reasoning scripts/train/finetune_dataset.py already relies
+        on for its own right-padded training batches.
+    Parameters:
+        model: Loaded MonolingualDecoderLM.
+        rows: (prompt_ids, candidate_ids) pairs -- candidate_ids already
+            includes its trailing eos (see predict_all_restricted).
+        device: e.g. "cuda:0".
+        pad_id: Filler id for right-padding (the tokenizer's eos_id, per
+            finetune_dataset.py's established convention).
+        max_batch_size: Rows per forward call, chunked to bound peak GPU memory.
+    Return: Mean log-probability per row's candidate span, same order as `rows`.
+    """
+    scores = [0.0] * len(rows)
+    for start in range(0, len(rows), max_batch_size):
+        chunk = rows[start : start + max_batch_size]
+        chunk_max_len = max(len(prompt_ids) + len(candidate_ids) for prompt_ids, candidate_ids in chunk)
+        chunk_max_len = min(chunk_max_len, model.config.max_seq_len)
+
+        batch_ids = []
+        for prompt_ids, candidate_ids in chunk:
+            full_ids = (prompt_ids + candidate_ids)[:chunk_max_len]
+            batch_ids.append(full_ids + [pad_id] * (chunk_max_len - len(full_ids)))
+        idx = torch.tensor(batch_ids, dtype=torch.long, device=device)
+        logits, _ = model(idx)
+        log_probs = torch.log_softmax(logits, dim=-1)
+
+        for i, (prompt_ids, candidate_ids) in enumerate(chunk):
+            total = 0.0
+            for t, target_id in enumerate(candidate_ids):
+                pos = len(prompt_ids) + t - 1  # logits at position `pos` predict the token at `pos + 1`
+                if pos >= chunk_max_len - 1:
+                    break  # candidate tail truncated away by the max_seq_len cap above (never happens in practice)
+                total += log_probs[i, pos, target_id].item()
+            scores[start + i] = total / len(candidate_ids)
+    return scores
+
+
+def predict_all_restricted(model: MonolingualDecoderLM, tokenizer: spm.SentencePieceProcessor, examples: list[dict], device: str, tie_word: str, max_batch_size: int = DEFAULT_RESTRICTED_BATCH_SIZE) -> list[str]:
+    """
+    Purpose: Answer-constrained alternative to predict_all -- instead of
+        scoring whatever text free greedy generation happens to produce,
+        teacher-forces every legal candidate answer (candidate_answers) and
+        returns the one with the highest length-normalized log-probability.
+        This isolates whether the model ranks the correct entity highest
+        from whether unconstrained decoding happens to surface it -- see
+        report/phase3/report.tex's discussion of the entity-hallucination
+        failure mode this is meant to separate out. Every example's
+        (prompt, candidate) rows across the whole call are flattened and
+        scored together via _batch_length_normalized_logprobs, so this is a
+        handful of large forward passes total, not one per candidate.
+    Parameters:
+        model, tokenizer, device: See predict_all.
+        examples: List of dicts with "prompt" and "entities" keys.
+        tie_word: The language's fixed "equal" answer word (see candidate_answers).
+        max_batch_size: See _batch_length_normalized_logprobs.
+    Return: List of predicted answer strings, same order as `examples`.
+    """
+    was_training = model.training
+    model.eval()
+
+    example_candidates = [candidate_answers(ex, tie_word) for ex in examples]
+    prompt_ids_by_example = [tokenizer.encode(ex["prompt"], out_type=int) for ex in examples]
+    rows: list[tuple[list[int], list[int]]] = []
+    for prompt_ids, candidates in zip(prompt_ids_by_example, example_candidates):
+        for candidate in candidates:
+            candidate_ids = tokenizer.encode(candidate, out_type=int) + [tokenizer.eos_id()]
+            rows.append((prompt_ids, candidate_ids))
+
+    with torch.no_grad():
+        scores = _batch_length_normalized_logprobs(model, rows, device, pad_id=tokenizer.eos_id(), max_batch_size=max_batch_size)
+
+    predictions = []
+    cursor = 0
+    for candidates in example_candidates:
+        n = len(candidates)
+        example_scores = scores[cursor : cursor + n]
+        cursor += n
+        predictions.append(candidates[example_scores.index(max(example_scores))])
+
     if was_training:
         model.train()
     return predictions

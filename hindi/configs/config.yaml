@@ -50,12 +50,24 @@ train:
   seed: 1337
 
 finetune:
-  lr: 8.0e-5
-  min_lr: 8.0e-6
-  warmup_steps: 100
+  # Phase 3 refinement: lr lowered and warmup lengthened after the original
+  # 8e-5/100-step schedule produced a non-monotonic validation-accuracy dip
+  # in the early epochs (see report/phase3/report.tex's Finetuning
+  # Methodology section) -- consistent with the peak LR being aggressive for
+  # a dataset this small. max_len raised 64->112: measured tokenized prompt
+  # lengths across both languages' expanded reasoning datasets show a true
+  # max of ~100 tokens (chain_5hop/numeric_multi families), so 64 was
+  # silently truncating the *front* of the longest prompts (see
+  # scripts/train/finetune_dataset.py's truncate-from-front behavior) --
+  # dropping early relation clauses on exactly the families that most need
+  # every stated premise. 112 covers the measured max with margin, still
+  # well under the model's max_seq_len=512 position-embedding budget.
+  lr: 5.0e-5
+  min_lr: 5.0e-6
+  warmup_steps: 250
   epochs: 5
   batch_size: 32
-  max_len: 64
+  max_len: 112
   weight_decay: 0.05
   betas: [0.9, 0.95]
   grad_clip: 1.0

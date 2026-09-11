@@ -64,6 +64,47 @@ run_step() {
     fi
 }
 
+# run_step_bg / wait_steps: Hindi and Nepali are two fully independent models
+# (own weights, own checkpoints -- constraint 1) evaluated against two
+# separate GPUs, so every --post-training step below launches both languages
+# concurrently (CUDA_VISIBLE_DEVICES 0 vs 1) instead of the sequential
+# run_step calls used elsewhere in this file, then waits for the pair before
+# moving on to whatever step (e.g. reasoning_comparison) needs both done.
+#
+# run_step_bg sets $LAST_BG_PID rather than returning the pid via `echo` +
+# `$(...)` capture -- command substitution always forks a subshell, so a
+# background job started *inside* one is a child of that (already-exited)
+# subshell, not of this script; a later `wait "$pid"` on it fails with
+# "not a child of this shell" even though the job is running fine. Setting a
+# global from a directly-called function (no subshell) keeps the job a real
+# child of this script's own process, which `wait` can track.
+run_step_bg() {
+    local name="$1" cvd="$2"
+    shift 2
+    local log_file="$LOG_DIR/${name}.log"
+    echo "=== [$(date -u +%FT%TZ)] Starting (bg, GPU $cvd): $name ===" >&2
+    CUDA_VISIBLE_DEVICES="$cvd" "$@" > "$log_file" 2>&1 &
+    LAST_BG_PID=$!
+}
+
+wait_steps() {
+    # Usage: wait_steps "name1:pid1" "name2:pid2" ...
+    local failed=0 entry name pid
+    for entry in "$@"; do
+        name="${entry%%:*}"
+        pid="${entry##*:}"
+        if wait "$pid"; then
+            echo "=== [$(date -u +%FT%TZ)] Done: $name ==="
+        else
+            echo "=== [$(date -u +%FT%TZ)] FAILED: $name -- see $LOG_DIR/${name}.log ===" >&2
+            failed=1
+        fi
+    done
+    if [[ $failed -ne 0 ]]; then
+        exit 1
+    fi
+}
+
 if [[ "$MODE" == "--launch-training" ]]; then
     EPOCHS_ARG=()
     if [[ -n "${2:-}" ]]; then
@@ -83,19 +124,27 @@ if [[ "$MODE" == "--launch-training" ]]; then
 fi
 
 if [[ "$MODE" == "--post-training" ]]; then
-    run_step "22_reasoning_eval_hindi" uv run hindi/eval/run_reasoning_eval.py
-    run_step "23_reasoning_eval_nepali" uv run nepali/eval/run_reasoning_eval.py
+    run_step_bg "22_reasoning_eval_hindi" 0 uv run hindi/eval/run_reasoning_eval.py --device cuda:0; p1=$LAST_BG_PID
+    run_step_bg "23_reasoning_eval_nepali" 1 uv run nepali/eval/run_reasoning_eval.py --device cuda:0; p2=$LAST_BG_PID
+    wait_steps "22_reasoning_eval_hindi:$p1" "23_reasoning_eval_nepali:$p2"
+
     run_step "24_reasoning_comparison" uv run scripts/eval/reasoning_comparison.py
 
-    run_step "25_attention_analysis_hindi_pretrained" uv run hindi/eval/run_attention_analysis.py --checkpoint hindi/train/checkpoints/latest.pt --report-dir report/phase3/figures --tag pretrained
-    run_step "26_attention_analysis_hindi_finetuned" uv run hindi/eval/run_attention_analysis.py --checkpoint hindi/train/checkpoints_finetune/latest.pt --report-dir report/phase3/figures --tag finetuned
-    run_step "27_attention_analysis_nepali_pretrained" uv run nepali/eval/run_attention_analysis.py --checkpoint nepali/train/checkpoints/latest.pt --report-dir report/phase3/figures --tag pretrained
-    run_step "28_attention_analysis_nepali_finetuned" uv run nepali/eval/run_attention_analysis.py --checkpoint nepali/train/checkpoints_finetune/latest.pt --report-dir report/phase3/figures --tag finetuned
+    run_step_bg "25_attention_analysis_hindi_pretrained" 0 uv run hindi/eval/run_attention_analysis.py --checkpoint hindi/train/checkpoints/latest.pt --report-dir report/phase3/figures --tag pretrained --device cuda:0; p1=$LAST_BG_PID
+    run_step_bg "27_attention_analysis_nepali_pretrained" 1 uv run nepali/eval/run_attention_analysis.py --checkpoint nepali/train/checkpoints/latest.pt --report-dir report/phase3/figures --tag pretrained --device cuda:0; p2=$LAST_BG_PID
+    wait_steps "25_attention_analysis_hindi_pretrained:$p1" "27_attention_analysis_nepali_pretrained:$p2"
 
-    run_step "29_reasoning_attention_hindi_pretrained" uv run hindi/eval/run_reasoning_attention_example.py --checkpoint hindi/train/checkpoints/latest.pt --tag pretrained
-    run_step "30_reasoning_attention_hindi_finetuned" uv run hindi/eval/run_reasoning_attention_example.py --checkpoint hindi/train/checkpoints_finetune/latest.pt --tag finetuned
-    run_step "31_reasoning_attention_nepali_pretrained" uv run nepali/eval/run_reasoning_attention_example.py --checkpoint nepali/train/checkpoints/latest.pt --tag pretrained
-    run_step "32_reasoning_attention_nepali_finetuned" uv run nepali/eval/run_reasoning_attention_example.py --checkpoint nepali/train/checkpoints_finetune/latest.pt --tag finetuned
+    run_step_bg "26_attention_analysis_hindi_finetuned" 0 uv run hindi/eval/run_attention_analysis.py --checkpoint hindi/train/checkpoints_finetune/latest.pt --report-dir report/phase3/figures --tag finetuned --device cuda:0; p1=$LAST_BG_PID
+    run_step_bg "28_attention_analysis_nepali_finetuned" 1 uv run nepali/eval/run_attention_analysis.py --checkpoint nepali/train/checkpoints_finetune/latest.pt --report-dir report/phase3/figures --tag finetuned --device cuda:0; p2=$LAST_BG_PID
+    wait_steps "26_attention_analysis_hindi_finetuned:$p1" "28_attention_analysis_nepali_finetuned:$p2"
+
+    run_step_bg "29_reasoning_attention_hindi_pretrained" 0 uv run hindi/eval/run_reasoning_attention_example.py --checkpoint hindi/train/checkpoints/latest.pt --tag pretrained --device cuda:0; p1=$LAST_BG_PID
+    run_step_bg "31_reasoning_attention_nepali_pretrained" 1 uv run nepali/eval/run_reasoning_attention_example.py --checkpoint nepali/train/checkpoints/latest.pt --tag pretrained --device cuda:0; p2=$LAST_BG_PID
+    wait_steps "29_reasoning_attention_hindi_pretrained:$p1" "31_reasoning_attention_nepali_pretrained:$p2"
+
+    run_step_bg "30_reasoning_attention_hindi_finetuned" 0 uv run hindi/eval/run_reasoning_attention_example.py --checkpoint hindi/train/checkpoints_finetune/latest.pt --tag finetuned --device cuda:0; p1=$LAST_BG_PID
+    run_step_bg "32_reasoning_attention_nepali_finetuned" 1 uv run nepali/eval/run_reasoning_attention_example.py --checkpoint nepali/train/checkpoints_finetune/latest.pt --tag finetuned --device cuda:0; p2=$LAST_BG_PID
+    wait_steps "30_reasoning_attention_hindi_finetuned:$p1" "32_reasoning_attention_nepali_finetuned:$p2"
 
     STATUS_LOG="$LOG_DIR/00_status_summary_phase3.log"
     {
