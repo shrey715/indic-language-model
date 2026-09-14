@@ -151,54 +151,7 @@ Trainable parameters & 26{,}524{,}160 \\
 
 \begin{figure}[H]
 \centering
-\begin{tikzpicture}[
-    box/.style={draw, rounded corners=1pt, minimum height=7mm, text width=64mm, align=center, font=\small, fill=white},
-    io/.style={draw, rounded corners=3mm, minimum height=6mm, text width=50mm, align=center, font=\small, fill=black!6},
-    sum/.style={draw, circle, minimum size=4.5mm, inner sep=0pt, font=\small},
-    arr/.style={-{Latex[length=2mm]}, thick},
-    every node/.style={outer sep=0pt},
-]
-
-\node[io]  (ids)    at (0,0)    {Token ids $(B,T)$};
-\node[box] (tokemb) at (0,1.4)  {Token Embedding $(|V|{=}8192,\ d{=}512)$};
-\node[io]  (posemb) at (7.0,2.8) {Positional\\Embedding $(T_{\max}{=}512,\ d)$};
-\node[sum] (sum1)   at (0,2.8)  {+};
-\node[box] (drop0)  at (0,4.0)  {Embedding Dropout};
-
-\node[box] (ln1)  at (0,5.6)  {LayerNorm};
-\node[box] (attn) at (0,7.1)  {Multi-Head Causal Self-Attention\\ $\mathrm{softmax}(QK^\top/\sqrt{d_k} + M)V$};
-\node[sum] (sum2) at (0,8.7)  {+};
-\node[box] (ln2)  at (0,10.0) {LayerNorm};
-\node[box] (ffn)  at (0,11.5) {Feed-Forward: Linear $\to$ GELU $\to$ Linear\\[1mm] $d{=}512 \to d_{\text{ff}}{=}2048 \to d{=}512$};
-\node[sum] (sum3) at (0,13.1) {+};
-
-\node[box] (lnf)    at (0,14.7) {Final LayerNorm};
-\node[box] (head)   at (0,16.0) {Linear Head $(d,|V|)$ -- tied to Token Embedding};
-\node[io]  (logits) at (0,17.3) {Logits $(B,T,|V|)$};
-
-\draw[arr] (ids) -- (tokemb);
-\draw[arr] (tokemb) -- (sum1);
-\draw[arr] (posemb.west) -- (sum1.east);
-\draw[arr] (sum1) -- (drop0);
-\draw[arr] (drop0) -- (ln1);
-\draw[arr] (ln1) -- (attn);
-\draw[arr] (attn) -- (sum2);
-\draw[arr] (sum2) -- (ln2);
-\draw[arr] (ln2) -- (ffn);
-\draw[arr] (ffn) -- (sum3);
-\draw[arr] (sum3) -- (lnf);
-\draw[arr] (lnf) -- (head);
-\draw[arr] (head) -- (logits);
-
-\draw[arr] (drop0.east) -- ++(9mm,0) |- (sum2.east);
-\draw[arr] (sum2.east) -- ++(9mm,0) |- (sum3.east);
-
-\begin{scope}[on background layer]
-\node[draw, dashed, rounded corners=2pt, fit=(ln1)(attn)(sum2)(ln2)(ffn)(sum3), inner sep=4mm,
-      label={[font=\small]above right:$\times\, N_{\text{layer}}=7$}] (blockfit) {};
-\end{scope}
-
-\end{tikzpicture}
+\includegraphics[width=0.34\textwidth]{arch.png}
 \caption{Decoder-only Transformer forward pass -- identical architecture for Model H and Model L. Residual connections (right side) bypass each sublayer around its LayerNorm; the dashed box repeats 7 times.}
 \label{fig:architecture}
 \end{figure}
