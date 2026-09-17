@@ -63,37 +63,26 @@
   breakable
 }
 
-\title{\textbf{Phase 3 Report -- Hindi and Nepali}}
-\author{\textbf{Shreyas Deb} \\ Course: Language Models and Agents (CL3-410), Monsoon 2026 \\ Repository: \href{https://github.com/CL3-410/individual-project-shrey715}{GitHub} \&\&\ \href{https://huggingface.co/shrey1211/lma-indic-models-shrey715}{HuggingFace}}
-\date{\today}
+\title{\textbf{Report}}
+\author{\textbf{Shreyas Deb} \\ Repository: \href{https://github.com/CL3-410/individual-project-shrey715}{GitHub} \&\&\ \href{https://huggingface.co/shrey1211/lma-indic-models-shrey715}{HuggingFace}}
+\date{}
 
 \begin{document}
 
 \maketitle
+\vspace{-1.5cm}
 
 \section{Overview}
 
 Phase 3 finetunes each of Phase 2's independently-pretrained Transformer language models on reasoning tasks, in that language's own script, starting from its own pretrained checkpoint with tokenizer and vocabulary held fixed. Nothing is shared between the two languages at any stage: not data, not vocabulary, not weights, not finetuning examples.
 
-\begin{grayboxenv}{Project at a Glance}
-\begin{tabularx}{\linewidth}{@{}l X@{}}
-Languages & Hindi (Model~H, higher-resource) / Nepali (Model~L, lower-resource) \\
-Architecture & Decoder-only Transformer from scratch \\
-Parameters & $26{,}524{,}160$ per model \\
-Vocabulary & $8{,}192$ BPE tokens, per language \\
-Pretraining & 4 epochs each, own corpus (Hindi 589.6M / Nepali 737.6M tokens) \\
-Phase~3 finetuning & Synthetic comparative-reasoning dataset, own generator per language \\
-Bonus ablation & No-positional-embedding (NoPE) \\
-\end{tabularx}
-\end{grayboxenv}
-
-\section{Phase 1: Data and Tokenizer}
+\section{Data and Tokenizer}
 \label{sec:recap-phase1}
 
 \subsection{Data Collection}
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Languages}: Hindi ($>\!600$M speakers) and Nepali (from the assignment's approved lower-resource list) -- both Indo-Aryan, both written in Devanagari. Nepali carries more agglutinative morphology (productive case clitics: \dn{-हरू}, \dn{-लाई}, \dn{-बाट}, \dn{-को}, \dn{-सँग}).
+    \item \textbf{Languages}: Hindi and Nepali
     \item \textbf{Sources}: AI4Bharat Sangraha (verified web tier only) plus manually-collected text which include full Wikipedia XML dumps, and news crawlers (3 Hindi publishers, 8 Nepali publishers/ministries)
     \item \textbf{Cleaning}: Unicode NFC + digit normalization; Devanagari script cleaning; phone-number-shaped and address-like redaction for privacy; fastText language ID at $\ge\!70\%$ confidence.
     \item \textbf{Fluency filter}: order-5 KenLM (Kneser-Ney), threshold calibrated at the 99th percentile of a held-out split of trusted native text.
@@ -135,12 +124,12 @@ Intact akshara rate & 54.2\% & 68.6\% \\
 \end{tabular}
 \end{table}
 
-\section{Phase 2: Architecture, Pretraining, and Attention}
+\section{Architecture, Pretraining, and Attention}
 \label{sec:recap-phase2}
 
 \subsection{Architecture}
 
-This was a decoder-only Pre-LN Transformer built from scratch in Pytorch. Multi-head causal self-attention is implemented from raw linear projections with an additive $-\infty$ upper-triangular mask and $1/\sqrt{d_k}$ scaling; positional embeddings are learned and absolute (context capped at $T_{\max}=512$); input/output embeddings are tied. Figure~\ref{fig:architecture} shows the full forward pass and the architecture is the same for Hindi and Nepali.
+This was a decoder-only Pre-LN Transformer built from scratch in Pytorch. Multi-head causal self-attention is implemented from raw linear projections with $-\infty$ upper-triangular mask and $1/\sqrt{d_k}$ scaling. The scaling is there because raw dot products grow with $d_k$, and without dividing it down softmax basically turns into a one-hot vector with almost no gradient to learn from. Dividing by $\sqrt{d_k}$ keeps the values in a range where softmax actually has something to work with, rather than pushing to the asymptotic ends. Positional embeddings are learned and absolute (capped at $T_{\max}=512$). Input/output embeddings are tied. Figure~\ref{fig:architecture} shows the full forward pass and the architecture is the same for Hindi and Nepali.
 
 \begin{table}[htpb]
 \centering
@@ -199,9 +188,36 @@ Test bits-per-byte & 0.4656 & \textbf{0.4133} \\
 
 Hindi has lower raw perplexity, but Nepali has lower bits-per-byte. BPB is a better metric suited for comparing the two LLMs as it is tokenizer-invariant unlike perplexity. By that metric, Nepali's pretrained model is marginally ahead of Hidni, plausibly because its 25\% larger corpus gives it more gradient updates per epoch.
 
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{loss_curves.png}
+\caption{Training and validation cross-entropy loss over pretraining steps, Hindi (left) and Nepali (right).}
+\label{fig:loss-curves}
+\end{figure}
+
 \subsection{Generation Quality}
 
-50 held-out test-set prefixes, greedy and $T\in\{0.5,1.0,1.5\}$. chrF++ is the informative metric ($16$--$21$ range, both languages, all settings); BLEU-4/ROUGE-L read low ($<4$ and $<0.17$) because both require exact overlap against \emph{one specific} reference continuation, and inspecting real generations shows fluent, grammatical, correctly-formed text that continues the story in a different but equally plausible direction than the reference -- an inherent property of open-ended generation from a short prefix, not a quality defect. Repetition-4 falls and Distinct-1/2 rise monotonically with temperature in both languages.
+Generation quality was checked on 50 held-out test-set prefixes, greedy and $T\in\{0.5,1.0,1.5\}$. chrF++ is the informative metric ($16$--$21$ range for both languages), BLEU-4/ROUGE-L read low ($<4$ and $<0.17$) because both require exact overlap against specific reference continuation, and upon inspecting real generations we can see fluent, grammatically correct text that continues the text in a different but grammatically right direction than the reference. Repetition-4 falls and Distinct-1/2 rise monotonically with temperature in both languages.
+
+\begin{table}[htpb]
+\centering
+\caption{Generation quality metrics, both languages, greedy and three temperatures.}
+\begin{tabular}{llrrrrrr}
+\toprule
+\textbf{Lang} & \textbf{Setting} & \textbf{BLEU-4} & \textbf{chrF++} & \textbf{ROUGE-L} & \textbf{Rep-4} & \textbf{Dist-1} & \textbf{Dist-2} \\
+\midrule
+Hindi  & Greedy   & 3.74 & 19.99 & 0.162 & 0.538 & 0.166 & 0.343 \\
+Hindi  & $T=0.5$  & 3.52 & 20.38 & 0.155 & 0.224 & 0.251 & 0.573 \\
+Hindi  & $T=1.0$  & 0.67 & 18.13 & 0.116 & 0.004 & 0.480 & 0.910 \\
+Hindi  & $T=1.5$  & 0.16 & 15.81 & 0.073 & 0.000 & 0.709 & 0.991 \\
+\midrule
+Nepali & Greedy   & 2.45 & 19.88 & 0.119 & 0.481 & 0.266 & 0.404 \\
+Nepali & $T=0.5$  & 1.66 & 20.94 & 0.104 & 0.167 & 0.417 & 0.684 \\
+Nepali & $T=1.0$  & 1.36 & 20.13 & 0.083 & 0.003 & 0.641 & 0.946 \\
+Nepali & $T=1.5$  & 0.11 & 16.43 & 0.029 & 0.000 & 0.824 & 0.996 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Attention Analysis}
 \label{sec:phase2-attention}
@@ -209,22 +225,17 @@ Hindi has lower raw perplexity, but Nepali has lower bits-per-byte. BPB is a bet
 Heatmaps, entropy, and mean attention distance, layers 0/3/6, all 8 heads, one held-out document per language:
 
 \begin{itemize}[label=\textbullet]
-    \item Every head in every layer is strictly lower-triangular which visually confirms the causal mask.
     \item \textbf{Layer 0 (early)}: diffuse and long-range in both languages. 
     \item \textbf{Layer 3 (middle)}: splits into a local/positional head (single-token-offset diagonal, lowest entropy) and a long-range/diffuse head, at the same head index (2) in both independently-trained models, plus a concentrated-but-distant middle-layer sink at head 7, also matching across languages.
     \item \textbf{Layer 6 (late)}: longest mean distance of any layer but not the highest entropy, signalling attention-sink pattern (low entropy and high distance simultaneously, one head per language) alongside a diffuse, short-distance head at the same layer.
-    \item Heads that clearly emerge at this scale are predominantly positional rather than content-based, consistent with content-addressing typically needing more scale/compute.
+    \item Heads that clearly emerge at this scale are positional rather than content-based, consistent with content-addressing typically needing more scale/compute.
     \item Nepali's attention distances are consistently smaller in absolute token-position terms than Hindi's at every layer, plausibly because its higher tokenizer fertility means a fixed token window covers proportionally less text.
 \end{itemize}
-
-\subsection{Resource Comparison}
-
-With architecture, hyperparameters, and hardware held identical, the only independent variable is corpus size (Nepali $+25\%$ tokens), and wall-clock/GPU-hours scale roughly proportionally with it (Hindi 8.01 GPU-hours, Nepali 10.05) while throughput and peak memory are effectively identical. Loss-per-GPU-hour is lower for Nepali (0.333 vs.\ Hindi's 0.382), consistent with the BPB finding above.
 
 \section{Bonus: No-Positional-Embedding (NoPE) Ablation}
 \label{sec:recap-nope}
 
-Both languages were trained with no positional embeddings and everything else held constant. The only order information available is whatever the causal mask implies. Trained for 1 epoch each (17,995/22,509 steps), proportionate to its bonus status.
+Both languages were trained with no positional embeddings and everything else held constant. The only order information available is whatever the causal mask implies (as model can still only positionally past tokens not future ones). Trained for 1 epoch each (17,995/22,509 steps).
 
 Because the NoPE run and the main run sit on different cosine LR schedules, three comparison points are reported per language: NoPE's own final checkpoint, the main run's checkpoint at the \emph{same step count} (same number of updates, unfinished LR schedule), and the main run's true final checkpoint.
 
@@ -245,15 +256,15 @@ Main, final (4 epochs) & \textbf{20.504} & \textbf{0.4656} & \textbf{23.463} & \
 
 \begin{itemize}[label=\textbullet]
     \item \textbf{Against the fully-trained main model}, removing positional embeddings costs a consistent $\sim\!25\%$ in test PPL (Hindi $+24.9\%$, Nepali $+24.7\%$)
-    \item \textbf{Against the same-step main checkpoint}, NoPE is very slightly \emph{better} (Hindi $-1.4\%$, Nepali $-2.3\%$) mostly due to the LR-schedule confound: at that step the main run's LR has not decayed enough for its optimization to have caught up, while NoPE's shorter, fully-decayed schedule has finished converging on its own smaller budget.
-    \item \textbf{Training loss barely distinguishes the two configurations} even though held-out PPL differs by $\sim\!25\%$: next-token loss is dominated by short local context which rarely needs precise position information, so a NoPE model drives this loss down almost as well via the causal mask's implicit ordering alone. The PPL gap only appears over full, longer documents where long-range positional reasoning matters.
+    \item \textbf{Against the same-step main checkpoint}, NoPE is very slightly \emph{better} (Hindi $-1.4\%$, Nepali $-2.3\%$) mostly due to the LR-schedule. At that step the main run's LR had not decayed enough for its optimization to have caught up, while NoPE's shorter schedule finished converging. 
+    \item \textbf{Training loss barely distinguishes the two configurations} even though held-out PPL differs by $\sim\!25\%$: next-token loss is dominated by short local context which rarely needs precise position information, so a NoPE model drives this loss down just via the causal mask's implicit ordering alone. The PPL gap only appears over longer documents where long-context reasoning matters.
     \item Generation quality (chrF++, greedy) shows the same main-final-vs.-NoPE-final direction (Hindi $19.988$ vs.\ $15.200$; Nepali $19.876$ vs.\ $17.415$), though the noisier 50-sample metric does not cleanly reproduce the same-step "NoPE slightly ahead" pattern seen in PPL/BPB.
 \end{itemize}
 
 \section{Synthetic Reasoning Dataset}
 \label{sec:dataset}
 
-Each language's finetuning corpus is generated programmatically in that language's own script and vocabulary, from six template families crossed with six attribute domains (age, height, weight, speed, price, distance); every example's answer is derived structurally from the same relation data used to render its prompt.
+Each language's finetuning corpus is generated programmatically in that language's own script and vocabulary, from six templates crossed with six attribute domains (age, height, weight, speed, price, distance). Every example's answer is derived from the same relation data used to render its prompt. The whole thing runs off one script with a fixed seed, so anyone can regenerate the exact same dataset, no manual labeling involved.
 
 \begin{itemize}[label=\textbullet]
     \item \textbf{Pairwise (symbolic)}: two entities, one stated relation; asks which is more or less of the attribute.
@@ -263,8 +274,6 @@ Each language's finetuning corpus is generated programmatically in that language
     \item \textbf{Chain (5-hop)}: the same structure at five entities, held out of training and validation entirely, present only in test -- a structural-generalization check, not a held-out-names check.
     \item \textbf{Numeric (multi-entity)}: three to four entities with explicit numeric values, again including ties.
 \end{itemize}
-
-Numeric values are rendered in Devanagari numerals (both tokenizer vocabularies contain over 140 merged multi-digit Devanagari-digit tokens and none for Arabic digits). Comparison is expressed purely in natural-language words (\dn{से}/\dn{ज़्यादा}/\dn{कम} in Hindi, \dn{भन्दा}/\dn{बढी}/\dn{कम} in Nepali); no mathematical symbols (">"/"<") appear anywhere in the dataset or vocabulary.
 
 \begin{table}[htpb]
 \centering
@@ -280,27 +289,25 @@ Test & 4{,}500 & 6 (all) & 1{,}800 chain-5-hop examples \\
 \end{tabular}
 \end{table}
 
-\begin{grayboxenv}{Leakage Avoidance}
+\begin{grayboxenv}{Measures to ensure no leakage:}
 \begin{enumerate}[label=(\roman*)]
-    \item Each attribute domain's entity-name pool is partitioned into disjoint train/val/test subsets before any example is generated -- verified zero overlap.
-    \item Exact-string duplicate prompts across splits are checked directly -- zero found.
-    \item The five-hop chain family is confirmed structurally absent from train/val and present only in test.
+    \item Each attribute domain's entity-name pool is partitioned into disjoint train/val/test subsets before any example is generated.
+    \item Exact-string duplicate prompts across splits are checked directly.
 \end{enumerate}
-All three checks pass for both languages with zero overlap counts.
 \end{grayboxenv}
 
 \begin{grayboxenv}{Dataset Design Details}
 \begin{itemize}[label=\textbullet]
     \item \textbf{Entity pools}: Hindi 180/75/75, Nepali 187/75/75 (train/val/test, person/item/place)
-    \item \textbf{Label-safe template phrasings} (e.g.\ Hindi \dn{{X}, {Y} से कम {adj} है।}, a ``less-than'' framing restating the same $(a,b)$ relation from the other entity's perspective) add syntactic variety without ever touching which entity is asserted greater or lesser, since that assignment (not surface word choice) is the actual label.
-    \item \textbf{Domain-adjective words} (e.g.\ Hindi \dn{बड़ा}, Nepali \dn{ठूलो}) carry some gender-agreement irregularities, accepted as a simplification since synonym substitution would risk compounding that without a native-speaker check.
+    \item \textbf{Label-safe template phrasings} (e.g.\ Hindi \dn{{X}, {Y} से कम {adj} है।}, a ``less-than'' framing restating the same $(a,b)$ relation from the other entity's perspective) adds syntax variety without touching which entity is asserted greater or lesser, since that differentiation is the true label.
+    \item \textbf{Domain-adjective words} (e.g.\ Hindi \dn{बड़ा}, Nepali \dn{ठूलो}) carry some gender-agreement irregularities, accepted as a simplification since synonym substitution would be difficult without a native check.
 \end{itemize}
 \end{grayboxenv}
 
 \section{Finetuning Methodology}
 \label{sec:finetuning}
 
-Each model is finetuned from its own pretrained checkpoint (weights only; fresh optimizer/schedule), tokenizer and vocabulary held fixed. Loss is cross-entropy masked to the answer span and its trailing end-of-sequence token only.
+Each model is finetuned from its own pretrained checkpoint, tokenizer and vocabulary held fixed, submitted in the HuggingFace repo. Loss is cross-entropy masked to the answer span and its trailing end-of-sequence token only.
 
 \begin{table}[htpb]
 \centering
@@ -321,7 +328,7 @@ Gradient clipping (norm) & 1.0 \\
 \end{tabular}
 \end{table}
 
-The peak learning rate is a standard finetuning scale-down, with a warmup long enough to avoid an early-epoch dip in validation accuracy. Finetuning is single-GPU: each language's full 5-epoch run completes in well under a minute of wall-clock per epoch.
+Finetuning is single-GPU: each language's full 5-epoch run completes in well under a minute of wall-clock per epoch.
 
 \begin{table}[htpb]
 \centering
@@ -336,7 +343,9 @@ Nepali & 27.3\% & 31.0\% & 24.7\% & 26.7\% & 27.3\% \\
 \end{tabular}
 \end{table}
 
-Hindi's curve is close to monotonic (a shallow single-epoch dip at Ep.3); Nepali's is noisier throughout, consistent with \S\ref{sec:corpus-factors}'s language-specific convergence-robustness finding. Both languages reach their best validation score at the final epoch, so the final checkpoint is used directly.
+Hindi's curve is close to monotonic while Nepali's is noisier throughout, consistent with \S\ref{sec:corpus-factors}'s language-specific convergence-robustness finding. Both languages reach their best validation score at the final epoch, so the final checkpoint is used directly.
+
+\FloatBarrier
 
 \section{Reasoning Results}
 \label{sec:results}
@@ -361,18 +370,18 @@ Numeric (multi-entity)   & 0.000 & 0.272 & 0.000 & 0.268 \\
 \end{tabular}
 \end{table}
 
-The pretrained baseline is effectively zero for every family: a model never exposed to this question-answer format has almost no reason to produce a bare entity name after the answer prompt (Nepali's $0.001$ overall is a handful of coincidental hits). Chance baselines: $\sim\!50\%$ for two-way pairwise, $\sim\!33\%$ for three-way, $\sim\!37$--$38\%$/$\sim\!35\%$ for the four-/five-entity chain families, slightly lower for numeric families once ties are accounted for.
+The pretrained baseline is effectively zero for every family since a model never exposed to this question-answer (with different names and stuff) has almost no reason to produce a bare entity name after the answer prompt (Nepali's $0.001$ overall is a handful of coincidental hits, purely by chance). Chance baselines: $\sim\!50\%$ for two-way pairwise, $\sim\!33\%$ for three-way, $\sim\!37$--$38\%$/$\sim\!35\%$ for the four-/five-entity chain families, slightly lower for numeric families once ties are accounted for.
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Chain families are the strongest}, clearing baseline comfortably in both languages (chain\_4hop $53.5\%$/$44.8\%$ vs.\ $\sim\!37$--$38\%$; chain\_5hop $42.7\%$/$36.8\%$ vs.\ $\sim\!35\%$), including the held-out five-hop family -- consistent with the 112-token context budget comfortably covering these families' long, multi-clause prompts (\S\ref{sec:corpus-factors}).
-    \item \textbf{Pairwise (symbolic) sits roughly at baseline} ($22.9\%$/$22.0\%$ vs.\ $\sim\!50\%$), the weakest family relative to its own chance level despite being the shortest and simplest -- plausibly because its large entity pool (\S\ref{sec:dataset}) leaves no name-pair shortcut to exploit, so the model must rely on the comparison operation itself.
-    \item \textbf{Numeric comparison remains comparatively weak in free generation} ($27.0$--$30.2\%$, below its baseline in the low-to-mid 40s); \S\ref{sec:restricted-eval} shows this is substantially a decoding artifact, not an inability to compare magnitudes.
+    \item \textbf{Chain families are the strongest}, clearing baseline comfortably in both languages (chain\_4hop $53.5\%$/$44.8\%$ vs.\ $\sim\!37$--$38\%$ and chain\_5hop $42.7\%$/$36.8\%$ vs.\ $\sim\!35\%$), including the held-out five-hop family.
+    \item \textbf{Pairwise (symbolic) sits below baseline} ($22.9\%$/$22.0\%$ vs.\ $\sim\!50\%$), the weakest tier relative to its own chance level despite being the shortest and simplest. 
+    \item \textbf{Numeric comparison remains comparatively weak in free generation} ($27.0$--$30.2\%$, below its baseline in the low-to-mid 40s); \S\ref{sec:restricted-eval} shows this is a decoding artifact (discussed in class), and may be fixed by better tokenizing or better dataset curation.
 \end{itemize}
 
 \subsection{Answer-Restricted Scoring}
 \label{sec:restricted-eval}
 
-Free-generation exact-match conflates two things: whether the model's internal preference favors the correct entity, and whether unconstrained decoding happens to surface that preference as literal output. \texttt{predict\_\ab all\_\ab restricted} separates these: for each example, every entity named in the prompt (plus the fixed tie-word) is teacher-forced as a candidate continuation, mean per-token log-probability is computed, and the argmax over only that candidate set is taken -- never anything outside the entities actually presented.
+Free-generation exact-match conflates two things: whether the model's preference favors the correct entity, and whether unconstrained decoding happens to surface that preference as output. Restricted scoring seperates these by each example, every entity named in the prompt (plus the fixed tie-word) is teacher-forced as a candidate continuation, mean per-token log-probability is computed, and the argmax over only that candidate set is taken.
 
 \begin{table}[htpb]
 \centering
@@ -395,20 +404,20 @@ Numeric (multi-entity)   & 0.310 & 0.415 & 0.286 & 0.413 \\
 \end{table}
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{The pretrained model already has above-chance signal} once restricted to the entities present ($29.6\%$/$30.0\%$ overall vs.\ $0.0\%$ free generation) -- pairwise\_symbolic in particular ($50.8\%$/$48.7\%$, at its $\sim\!50\%$ baseline) suggests latent sensitivity to comparative constructions from pretraining exposure alone.
-    \item \textbf{Finetuned scores converge across languages} ($53.9\%$ vs.\ $52.8\%$, a $1.1$-point gap, against $4.7$ points in free generation) -- the residual Hindi-Nepali gap is now almost entirely a decoding effect, not a capability one.
-    \item \textbf{Restricted pairwise-numeric scores are strong} ($55.5\%$/$58.1\%$, above their $\sim\!45\%$ baseline) despite middling free-generation numeric scores ($27.0\%$/$30.2\%$) -- the model compares two explicit magnitudes correctly more often than not; free generation loses this largely to a decoding/surfacing problem, not a magnitude-comparison one. Numeric\_multi (three-to-four entities) is the one family that stays weak under restricted scoring too ($41.5\%$/$41.3\%$) -- a real, narrower difficulty discriminating more than two explicit values, not a blanket numeric deficit.
+    \item \textbf{The pretrained model already has above-chance signal} once restricted to the entities present ($29.6\%$/$30.0\%$ overall vs.\ $0.0\%$ free generation). pairwise\_symbolic in particular ($50.8\%$/$48.7\%$, at its $\sim\!50\%$ baseline) suggests sensitivity to comparative constructions arising due to the data exposure during pretraining.
+    \item \textbf{Finetuned scores converge across languages} ($53.9\%$ vs.\ $52.8\%$, a $1.1$-point gap, against $4.7$ points in free generation)
+    \item \textbf{Restricted pairwise-numeric scores are strong} ($55.5\%$/$58.1\%$, above their $\sim\!45\%$ baseline) despite middling free-generation numeric scores ($27.0\%$/$30.2\%$) which implies that the model compares two magnitudes correctly more often than not. Free generation loses this largely to a decoding/surfacing problem, likely due to noise in the dataset, mostly not a magnitude-comparison one. Numeric\_multi (three-to-four entities) is the one family that stays weak under restricted scoring too ($41.5\%$/$41.3\%$) whcih may mean that the difficulty in discrimination here is real and a lapse of capability on the model's end.
 \end{itemize}
 
 \begin{warnboxenv}{Key finding}
-Answer-restricted scoring is $15$--$20$ points higher than free generation in both languages, and nearly closes the Hindi-Nepali gap ($1.1$ points vs.\ $4.7$). Most of what free-generation exact-match reports as a reasoning-capability gap is a decoding/generation-quality effect.
+Answer-restricted scoring is $15$--$20$ points higher than free generation in both languages, and nearly closes the Hindi-Nepali gap ($1.1$ points vs.\ $4.7$). Most of what free-generation EM reports as a reasoning-capability gap is most probably a decoding or generation-quality gap rather.
 \end{warnboxenv}
 
 \textbf{Qualitative examples}:
 \begin{itemize}[label=\textbullet]
-    \item \emph{Correct, free generation (Hindi)}: prompt \dn{विनोद और दीपक में, विनोद ज़्यादा तेज़ है। इन सबमें सबसे कम तेज़ कौन है? उत्तर:} (``between Vinod and Deepak, Vinod is faster -- who is least fast?''); gold and finetuned answer both \dn{दीपक}; the pretrained model continues with unrelated fluent prose, naming neither entity.
-    \item \emph{Entity hallucination, interactive}: probing the finetuned Hindi checkpoint (\texttt{webapp/\ab app.\ab py}) with a fresh prompt -- \dn{रिया की तुलना में विपुल ज़्यादा बड़ा है। इन सबमें सबसे अधिक बड़ा कौन है? उत्तर:} (gold \dn{विपुल}) -- returned \dn{उज़बेकिस्तान} (``Uzbekistan''): not merely a wrong entity but a different category entirely (a country, for a question about two named people). Restricted scoring can never produce this by construction, since it only chooses among entities actually present.
-    \item \emph{Decoding temperature}: reported accuracy assumes near-greedy decoding (temperature $\approx 10^{-4}$). At $T{=}0.8$, the same checkpoint on the same prompts produces visibly worse, occasionally non-word output (e.g.\ \dn{कावरा}, \dn{चव्दर}) with high run-to-run variance -- expected given how small the correct-answer space is per example. The demo's default temperature was lowered accordingly.
+    \item \emph{Correct, free generation (Hindi)}: prompt \dn{विनोद और दीपक में, विनोद ज़्यादा तेज़ है। इन सबमें सबसे कम तेज़ कौन है? उत्तर:} (``between Vinod and Deepak, Vinod is faster. Who is least fast among them?'');  Finetuned answer was \dn{दीपक} which is right while the pretrained model continues with unrelated fluent prose, naming neither entity.
+    \item \emph{Entity hallucination, interactive}: \dn{रिया की तुलना में विपुल ज़्यादा बड़ा है। इन सबमें सबसे अधिक बड़ा कौन है? उत्तर:} (gright answer is \dn{विपुल}), model answered \dn{उज़बेकिस्तान} (``Uzbekistan''): not merely a wrong entity but a different category entirely (a country, for a question about two named people). Restricted scoring can never produce this by construction, since it only chooses among entities actually present.
+    \item \emph{Decoding temperature}: reported accuracy assumes near-greedy decoding. At $T{=}0.8$, the same checkpoint on the same prompts produces much worse output (e.g.\ \dn{कावरा}, \dn{चव्दर}) with high run-to-run variance. That is expected given how small the correct-answer space is per example.
 \end{itemize}
 
 \section{Attention Analysis (Post-Finetune)}
@@ -436,12 +445,12 @@ Nepali & 6 (late)   & 2.40 & \textbf{3.99} & 37.5 & \textbf{24.5} \\
 \end{table}
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{The late layer changes most, same direction in both languages, differing magnitude}: entropy rises (Hindi $+27.9\%$, Nepali $+66.3\%$), distance falls (Hindi $-19.9\%$, Nepali $-34.7\%$). Both languages were finetuned independently, so the shared \emph{direction} is a real, structural effect; the differing \emph{magnitude} is consistent with \S\ref{sec:finetuning}'s finding that Hindi's finetuning convergence is more stable than Nepali's.
-    \item \textbf{Interpretation}: the pretrained model's late-layer heads show an attention-sink pattern suited to long, position-heavy documents. Reasoning prompts are an order of magnitude shorter and structurally repetitive; finetuning shifts the late layer toward shorter-range, more diffuse attention, consistent with the sink mechanism relaxing rather than being removed outright.
-    \item \textbf{Early and middle layers change little}: layer 0's entropy/distance are nearly unchanged in both languages; layer 3 shows only a small, mixed-direction change. The reasoning task's effect on attention is concentrated at the final layer.
+    \item \textbf{The last layer changes the most in both languages}: entropy goes up (Hindi $+27.9\%$, Nepali $+66.3\%$) and distance goes down (Hindi $-19.9\%$, Nepali $-34.7\%$). Since both models were finetuned separately, seeing the same direction of change in both is a real pattern and unlikely to be a coincidence. The size of the change is different though, and Hindi's smaller shift lines up with Hindi's finetuning being more stable than Nepali's (\S\ref{sec:finetuning}).
+    \item \textbf{Interpretation}: the pretrained model's last layer has an attention-sink pattern, which makes sense for long documents. Reasoning prompts are much shorter and repeat the same structure, so after finetuning the last layer attends more locally and less to one far-off token. This means the sink behaviour gets weaker after finetuning but does not fully disappear.
+    \item \textbf{Early and middle layers barely change}: layer 0 stays almost the same in both languages, and layer 3 only changes a little, in different directions for each language. So most of what finetuning does to attention happens at the last layer.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[h]
 \centering
 \includegraphics[width=0.40\textwidth]{hindi_attention_heatmaps_pretrained.png}\hfill
 \includegraphics[width=0.40\textwidth]{hindi_attention_heatmaps_finetuned.png}
@@ -449,15 +458,7 @@ Nepali & 6 (late)   & 2.40 & \textbf{3.99} & 37.5 & \textbf{24.5} \\
 \label{fig:hindi-attn}
 \end{figure}
 
-\begin{figure}[H]
-\centering
-\includegraphics[width=0.40\textwidth]{nepali_attention_heatmaps_pretrained.png}\hfill
-\includegraphics[width=0.40\textwidth]{nepali_attention_heatmaps_finetuned.png}
-\caption{Nepali document-level attention heatmaps, layers 0/3/6, all 8 heads, one held-out pretraining document: pretrained (left) vs.\ finetuned (right).}
-\label{fig:nepali-attn}
-\end{figure}
-
-\begin{figure}[H]
+\begin{figure}[h]
 \centering
 \includegraphics[width=0.49\textwidth]{hindi_reasoning_attention_pretrained.png}\hfill
 \includegraphics[width=0.49\textwidth]{hindi_reasoning_attention_finetuned.png}
@@ -465,7 +466,15 @@ Nepali & 6 (late)   & 2.40 & \textbf{3.99} & 37.5 & \textbf{24.5} \\
 \label{fig:hindi-reason}
 \end{figure}
 
-\begin{figure}[H]
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.40\textwidth]{nepali_attention_heatmaps_pretrained.png}\hfill
+\includegraphics[width=0.40\textwidth]{nepali_attention_heatmaps_finetuned.png}
+\caption{Nepali document-level attention heatmaps, layers 0/3/6, all 8 heads, one held-out pretraining document: pretrained (left) vs.\ finetuned (right).}
+\label{fig:nepali-attn}
+\end{figure}
+
+\begin{figure}[h]
 \centering
 \includegraphics[width=0.49\textwidth]{nepali_reasoning_attention_pretrained.png}\hfill
 \includegraphics[width=0.49\textwidth]{nepali_reasoning_attention_finetuned.png}
@@ -473,26 +482,24 @@ Nepali & 6 (late)   & 2.40 & \textbf{3.99} & 37.5 & \textbf{24.5} \\
 \label{fig:nepali-reason}
 \end{figure}
 
-\FloatBarrier
-
 \section{Final Discussion: Model H vs.\ Model L}
 \label{sec:final-discussion}
 
 \subsection{How did data scale and quality differ?}
 
-Nepali's pretraining corpus is larger (737.6M vs.\ 589.6M tokens) with a slightly lower manual-collection share (23.1\% vs.\ 26.2\%); both clear the assignment's floors comfortably. The two tokenizers reach different fertility at the same vocabulary size, driven by Nepali's more agglutinative morphology. Scale and floor compliance are comparable; the manual-collection pools differ sharply in \emph{genre} rather than size (\S\ref{sec:corpus-factors}). The synthetic reasoning dataset is identical in size and structure for both languages by design, so any downstream reasoning gap is not a finetuning-data-scale artifact.
+Nepali's pretraining corpus is bigger (737.6M vs.\ 589.6M tokens) and its manual-collection share is a bit lower (23.1\% vs.\ 26.2\%), but both are well past the assignment's floor. The two tokenizers end up with different fertility even at the same vocab size, mostly because Nepali is more agglutinative. So scale and floor compliance are basically fine on both sides. The actual difference is in the \emph{genre} of the manual data, not how much of it there is (\S\ref{sec:corpus-factors}). The reasoning dataset itself is identical in size and structure for both languages by design, so whatever gap shows up later isn't coming from a finetuning data scale difference. Quality of the data was better for Hindi than for Nepali, as majority of the Nepali data came from news articles. The Sangraha corpus for Hindi was more diverse and had a higher quality of data, which is likely to have contributed to the better performance of the Hindi model in reasoning tasks. 
 
 \subsection{How do language-modeling and reasoning results compare?}
 \label{sec:lm-vs-reasoning}
 
-On bits-per-byte, Nepali is marginally \emph{better} than Hindi (\S\ref{sec:recap}). On free-generation reasoning exact-match, Hindi leads ($37.4\%$ vs.\ $32.7\%$); on answer-restricted scoring the two are nearly identical ($53.9\%$ vs.\ $52.8\%$). Strong base language-modeling ability does not by itself guarantee comparable downstream reasoning-finetuning outcomes at this scale, but the residual free-generation gap (\S\ref{sec:corpus-factors}) is small enough to plausibly attribute to decoding/generation effects rather than a genuine capability difference.
+Raw perplexity says Hindi is ahead (20.5 vs.\ 23.5), but perplexity depends on tokenizer fertility, so it's not a fair comparison across two different tokenizers. Bits-per-byte fixes that, and on BPB Nepali is actually a touch better than Hindi (\S\ref{sec:recap}). So on the one language-modeling metric that's actually fair to compare, Nepali's base model isn't behind Hindi's at all. Once finetuning happens and the story flips. On free-generation reasoning exact-match Hindi wins clearly (37.4\% vs.\ 32.7\%), a real gap. But on answer-restricted scoring, where the model only has to pick from entities actually in the prompt, the two end up basically tied (53.9\% vs.\ 52.8\%). So the model that's slightly ahead as a raw language model isn't the one that looks stronger at reasoning, and the model that looks weaker at reasoning in free generation turns out to be just as capable once decoding is taken out of the picture. Having a slightly better base language model clearly doesn't guarantee a better reasoning finetuning result here, and most of the reasoning gap you'd read off the free-generation table is coming from how the answer gets generated, not from the model understanding comparisons worse.
 
 \subsection{What tokenizer/corpus factors most affected the lower-resource model?}
 \label{sec:corpus-factors}
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Tokenizer fertility}: Nepali's higher subword fertility increases prompt length in tokens for the same content. The 112-token finetuning context budget comfortably covers the longest prompts in both languages ($0.0\%$ exceed it, measured against the test set, including the five-entity chain family); the fertility asymmetry itself persists but does not truncate any prompt.
-    \item \textbf{Manual-corpus genre mix}: Hindi's raw manual pool is dominated by digitized archive.org books ($88.6\%$); Nepali's by news articles ($83.3\%$), at almost the inverse proportion.
+    \item \textbf{Tokenizer fertility}: Nepali's tokenizer has higher fertility, so the same sentence turns into more tokens. That's not really an issue here since the 112 token finetuning budget covers the longest prompt in both languages with room to spare (0.0\% of prompts hit the limit, including the five-entity chain family). The fertility gap itself is still there, it just doesn't cut off any prompts anymore.
+    \item \textbf{Manual-corpus genre mix}: Hindi's raw manual pool is mostly digitized archive.org books (88.6\%). Nepali's is mostly news articles (83.3\%). Basically the opposite mix.
 \end{itemize}
 
 \begin{table}[htpb]
@@ -513,21 +520,17 @@ Digitized books (archive.org OCR) & 334.5M & 88.6\% & 14.5M & 11.1\% \\
 \end{tabular}
 \end{table}
 
-The keep-rate gap follows from the genre split: digitized OCR text carries scanning noise (garbled characters, running headers, page numbers) the quality/perplexity filter rejects heavily, while news prose is clean and passes through nearly unchanged. Per-source word counts after filtering are not separately available, so the exact genre composition of each language's \emph{final kept} manual corpus cannot be stated precisely -- but the raw composition and the keep-rate gap are both individually verified facts, and both point the same direction: Nepali's manual-portion training exposure is more heavily weighted toward news narrative than Hindi's.
+The keep-rate gap comes straight from that genre split. OCR text off old scanned books has garbled characters, page numbers, running headers, all the noise, so the cleaning filter throws out a lot of it. News text is clean and mostly survives filtering as is. We don't have per-source word counts after filtering, so I can't say exactly what the final kept manual corpus looks like genre-wise, but the raw numbers and the keep rate both point the same way. Nepali's manual text leans a lot harder on news than Hindi's does.
 
 \subsection{What evidence explains the observed differences?}
 
-Several factors combine to explain the residual gap between the two languages:
+A few things stack up here to explain the leftover gap:
 
 \begin{itemize}[label=\textbullet]
-    \item \textbf{Tokenizer fertility is not the main driver of the residual gap.} The five-entity chain family -- the longest, most fertility-sensitive prompts -- shows a \emph{smaller} Hindi-Nepali gap ($5.9$ points: $42.7\%$ vs.\ $36.8\%$) than the three-entity family ($13.8$ points: $39.8\%$ vs.\ $26.0\%$), whose short prompts are unaffected by tokenizer fertility. If prompt length were the dominant factor, the pattern would run the other way.
-    \item \textbf{A tokenizer-independent convergence-robustness gap remains.} Hindi's finetuning validation curve is markedly more stable than Nepali's (\S\ref{sec:finetuning}) -- the same asymmetry visible in \S\ref{sec:attention}'s magnitudes (Hindi's late-layer shift smaller, Nepali's larger).
-    \item \textbf{Answer-restricted scoring (\S\ref{sec:restricted-eval}) shows the remaining free-generation gap is mostly a decoding effect.} Replacing free generation with argmax-over-named-entities nearly closes the Hindi-Nepali gap ($1.1$ points vs.\ $4.7$ points in free generation). This does not contradict the genre-composition hypothesis -- a small residual gap in the predicted direction persists -- but substantially narrows how much of the gap needs explaining by genre or convergence-robustness alone.
-    \item \textbf{Genre composition is a plausible remaining, upstream factor.} Comparative-reasoning finetuning teaches a model to \emph{produce} a construction (``X is more/less \textit{attribute} than Y'') pretraining must have already exposed it to for finetuning to build on efficiently. Encyclopedic/book prose (Hindi's dominant genres) naturally contains more of this pattern than news narrative (Nepali's dominant genre), organized around events rather than attribute comparison.
+    \item \textbf{Tokenizer fertility doesn't look like the main reason.} The five-entity chain family has the longest, most fertility-sensitive prompts, and its Hindi-Nepali gap (5.9 points, 42.7\% vs.\ 36.8\%) is actually smaller than the three-entity family's gap (13.8 points, 39.8\% vs.\ 26.0\%), even though the three-entity prompts are short and barely touched by fertility. If prompt length was really driving this, it should run the other way.
+    \item \textbf{There's a separate gap that has nothing to do with the tokenizer.} Hindi's validation curve during finetuning is a lot more stable than Nepali's (\S\ref{sec:finetuning}), and you see the same pattern in the attention shift sizes from \S\ref{sec:attention}, Hindi's late layer shift is smaller, Nepali's is bigger.
+    \item \textbf{Answer-restricted scoring (\S\ref{sec:restricted-eval}) makes most of the free-generation gap disappear.} Once the model only has to pick between entities that are actually in the prompt, the Hindi-Nepali gap drops from 4.7 points to 1.1. So most of what free generation reports as a reasoning gap is really a decoding problem. It doesn't kill the genre idea below, a small gap in that direction is still there, but it does mean genre and training stability alone aren't doing all the work.
+    \item \textbf{Genre composition probably still plays a part.} To learn a sentence like "X is more attribute than Y" during finetuning, the model kind of needs to have already seen that pattern a lot during pretraining. Hindi's manual data leans encyclopedic and book-like, which naturally has more of that comparison pattern in it. Nepali's leans news, which is more about events happening than things being compared.
 \end{itemize}
-
-\begin{warnboxenv}{Bottom line}
-The residual Hindi-Nepali gap is not primarily driven by tokenizer fertility -- the longest, most fertility-sensitive prompts show a smaller gap than shorter ones. A tokenizer-independent robustness gap in finetuning convergence separates the two languages, concentrated in Nepali's training dynamics rather than the data itself. Free generation's decoding sensitivity, not underlying comprehension, explains most of what free-generation exact-match alone suggests is a residual capability gap.
-\end{warnboxenv}
 
 \end{document}
